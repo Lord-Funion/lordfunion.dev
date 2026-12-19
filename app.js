@@ -32,6 +32,14 @@
 
   const LINKS = [
     {
+      command: "tandem",
+      aliases: [],
+      href: "/tandem/",
+      label: "Tandem",
+      description: "play the spectrum party game",
+      featured: true,
+    },
+    {
       command: "gdnn",
       aliases: ["neural-dash", "geometry-dash-ai"],
       href: "/GDNN/",
@@ -198,6 +206,7 @@
     "email",
     "exit",
     "fortune",
+    "tandem",
     "gdnn",
     "grep",
     "holywars",
@@ -331,7 +340,7 @@
     },
     "/home/visitor/projects": {
       type: "dir",
-      entries: ["CEleste", "CEleste-Studio", "DinoSwords", "GDNN", "GitHub", "Realmbound", "HolyWarsGame", "lordfunion.dev"],
+      entries: ["CEleste", "CEleste-Studio", "DinoSwords", "Tandem", "GDNN", "GitHub", "Realmbound", "HolyWarsGame", "lordfunion.dev"],
     },
     "/home/visitor/projects/Adventure-Game": {
       type: "link",
@@ -343,6 +352,7 @@
       href: "/realmbound/",
       description: "web port",
     },
+    "/home/visitor/projects/Tandem": {type: "link", href: "/tandem/", description: "spectrum party game"},
     "/home/visitor/projects/GDNN": {
       type: "link",
       href: "/GDNN/",
@@ -2509,7 +2519,7 @@
       commandOpen(["adventure"]);
     } else if (command === "holywars") {
       commandOpen(["holywars"]);
-    } else if (command === "gdnn" || command === "dinoswords" || command === "github" || command === "celeste" || command === "celedit" || command === "studio") {
+    } else if (command === "tandem" || command === "gdnn" || command === "dinoswords" || command === "github" || command === "celeste" || command === "celedit" || command === "studio") {
       commandOpen([command]);
     } else if (command === "projects" || command === "project") {
       commandProjects();
