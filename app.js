@@ -17,8 +17,6 @@
   const input = document.getElementById("command-input");
   const screen = document.getElementById("screen");
   const promptLabel = document.querySelector(".prompt-label");
-  const terminalTitle = document.querySelector(".terminal-title");
-  const terminalStatus = document.querySelector(".terminal-status");
 
   const state = {
     history: [],
@@ -645,36 +643,27 @@
     return null;
   }
 
-  function getPrompt() {
-    if (isWindowsMode()) {
-      return `${displayPath(state.cwd)}>`;
-    }
+  const login = USER + "@" + HOST.split(".")[0];
 
-    return `${USER}@${HOST}:${displayPath(state.cwd)}$`;
+  function promptParts() {
+    const path = displayPath(state.cwd);
+    if (isWindowsMode()) return [path + ">"];
+    return [{text: login, className: "user"}, ":", {text: path, className: "cwd"}, "$"];
   }
 
   function updatePrompt() {
-    promptLabel.textContent = getPrompt();
-    if (terminalTitle) terminalTitle.textContent = isWindowsMode() ? "cmd.exe — "+displayPath(state.cwd) : USER+"@"+HOST+": "+displayPath(state.cwd);
-    if (!isWindowsMode()) {
-      const cwd = document.createElement("span");
-      cwd.className = "cwd";
-      cwd.textContent = displayPath(state.cwd);
-      promptLabel.replaceChildren(USER+"@"+HOST+":",cwd,"$");
-    }
+    document.title = (isWindowsMode() ? "cmd.exe" : login) + ": " + displayPath(state.cwd);
+    promptLabel.replaceChildren(...promptParts().map(part => {
+      if (typeof part === "string") return part;
+      const span = document.createElement("span");
+      span.className = part.className;
+      span.textContent = part.text;
+      return span;
+    }));
   }
 
   function updateShellChrome() {
     document.body.dataset.shell = state.shellMode;
-
-    if (terminalTitle) {
-      terminalTitle.textContent = isWindowsMode() ? "C:\\Windows\\System32\\cmd.exe" : `${HOST}:/home`;
-    }
-
-    if (terminalStatus) {
-      terminalStatus.textContent = isWindowsMode() ? "CMD" : "ONLINE";
-    }
-
     updatePrompt();
   }
 
@@ -1183,24 +1172,6 @@
         ` - ${description}`,
       ]);
     }
-  }
-
-  function printBoot() {
-    if (isWindowsMode()) {
-      appendLine("Lord Funion Windows [Version 10.0.26000]");
-      appendLine("(c) Lord Funion. All rights reserved.");
-      blank();
-    } else {
-      appendLine("Welcome to Lord Funion Linux · browser edition");
-    }
-    appendLine("Local files stay in this browser. No server access.");
-    blank();
-    appendLine(["Try ",{type:"command",value:"help"}," for commands or ",
-      {type:"command",value:"ls projects"}," to look around."]);
-    blank();
-    appendLine([{text:getPrompt()+" ",className:"dim"},"links"]);
-    printLinks();
-    blank();
   }
 
   function printLinks() {
@@ -2457,20 +2428,16 @@
 
   function clearScreen() {
     output.replaceChildren();
-    document.querySelector(".site-logo").hidden = true;
   }
 
   function runCommand(rawCommand, options = { recordHistory: true }) {
     const raw = rawCommand.trim();
     if (!raw) {
-      appendLine(getPrompt());
+      appendLine(promptParts());
       return;
     }
 
-    appendLine([
-      { text: `${getPrompt()} `, className: "dim" },
-      raw,
-    ]);
+    appendLine([...promptParts(), " ", rawCommand]);
 
     if (options.recordHistory) {
       if (state.history.at(-1) !== raw) state.history.push(raw);
@@ -2673,7 +2640,7 @@
     let value = matches[0];
     if (matches.length>1) {
       while (value && !matches.every(n=>n.startsWith(value))) value=value.slice(0,-1);
-      appendLine(getPrompt()+" "+raw);
+      appendLine([...promptParts(), " ", raw]);
       appendLine(matches.join("  "));
       if (value.length<=token.length) return;
     } else {
@@ -2709,7 +2676,7 @@
       clearScreen();
     } else if (key==="ctrl-c") {
       if (pos!==end || window.getSelection().toString()) return;
-      appendLine(getPrompt()+" "+input.value+"^C");
+      appendLine([...promptParts(), " ", input.value, "^C"]);
       input.value=draft="";
       state.historyIndex=state.history.length;
     } else if (key==="ctrl-a" || key==="ctrl-e") {
@@ -2738,5 +2705,5 @@
   updatePwd();
   applyTheme(getStoredTheme(), false);
   applyShellMode(getStoredShellMode(), false);
-  printBoot();
+
 })();
