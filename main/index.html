@@ -5,35 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="The interactive Lord Funion terminal: games, experiments, downloads, and coding projects by Finn Lambert.">
   <meta name="theme-color" content="#000000">
-  <title>Lord Funion Terminal — Games &amp; Projects</title>
+  <title>visitor@lordfunion: ~</title>
   <link rel="canonical" href="https://lordfunion.dev/main">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='14' width='64' height='64' fill='%23000000'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%230066cc'/%3E%3C/svg%3E">
   <style>
 *{box-sizing:border-box}
-body{--bg:#101319;--bar:#20252e;--fg:#e3e7ec;--muted:#9eaabe;--green:#8de99f;--blue:#83c9ff;margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 "SFMono-Regular",Consolas,"Liberation Mono",monospace}
+body{--bg:#000;--fg:#d3d7cf;--green:#8ae234;--blue:#729fcf;margin:0;background:var(--bg);color:var(--fg);font:16px/1.2 "DejaVu Sans Mono","Liberation Mono",monospace;font-variant-ligatures:none}
 body[data-theme=bright]{--bg:black;--fg:#fff;--green:#42ff68;--blue:#58ffff}
-body[data-theme=amber]{--bg:#150f07;--bar:#302010;--fg:#ffcf83;--green:#ffac30;--blue:#ffe4b0;--muted:#daab62}
-body[data-theme=cyan]{--bg:#03151c;--bar:#0c2b37;--fg:#adfaff;--green:#37efed;--blue:#80d3ff}
-body[data-theme=paper]{--bg:#fff9e8;--bar:#ece4cd;--fg:#292634;--green:#106137;--blue:#1849a3;--muted:#595566}
-body[data-theme=hotline]{--bg:#180c20;--bar:#31173a;--fg:#ffdef5;--green:#ff89cc;--blue:#76eaff}
+body[data-theme=amber]{--bg:#150f07;--fg:#ffcf83;--green:#ffac30;--blue:#ffe4b0;--fg:#adfaff;--green:#37efed;--blue:#80d3ff}
+body[data-theme=paper]{--bg:#fff9e8;--fg:#292634;--green:#106137;--blue:#1849a3;--fg:#ffdef5;--green:#ff89cc;--blue:#76eaff}
 body[data-theme=windows]{--bg:#080808;--fg:#ddd;--green:#fff;--blue:#84bfff}
-.terminal-window{height:100vh;height:100dvh;display:flex;flex-direction:column}
-.terminal-bar{display:flex;align-items:center;gap:1em;padding:9px 16px;background:var(--bar);font-size:14px}
-.terminal-title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
-.terminal-title:before{content:">_ ";color:var(--green);font-weight:bold}
-.terminal-screen{overflow:auto;flex:1;padding:clamp(12px,2vw,30px);scrollbar-color:var(--muted) var(--bg);cursor:text}
-.site-logo{color:var(--green);font:bold min(3vw,18px)/1.07 monospace;margin:0 0 1em;width:fit-content}
-.line{white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.45em}
-.dim,.prompt-label{color:var(--green);font-weight:bold}
+.terminal-screen{height:100vh;height:100dvh;overflow:auto;padding:3px 5px;cursor:text}
+.line{white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.2em}
+.user,.cwd{font-weight:bold;color:var(--green)}
 .cwd{color:var(--blue)}
 button,input,textarea{background:none;color:inherit;border:0;font:inherit;padding:0;border-radius:0}
 a,button{color:var(--blue);cursor:pointer;text-decoration:none}
 a:hover,button:hover{text-decoration:underline}
 .prompt-line{display:flex;align-items:baseline;gap:0 1ch;flex-wrap:wrap}
 .prompt-label{overflow-wrap:anywhere;max-width:100%}
-.command-input{flex:1;min-width:12ch;width:12ch;outline:none;caret-color:var(--green);caret-shape:block}
-.terminal-submit{display:none}
-@media(pointer:coarse){.terminal-submit{display:block;padding:4px 8px;background:var(--bar)}}
+.command-input{flex:1;min-width:6ch;width:6ch;outline:none;caret-color:currentColor;caret-shape:block}
+@supports not (caret-shape:block){
+  .command-input:focus:placeholder-shown{caret-color:transparent;background:linear-gradient(currentColor,currentColor) left center/1ch 1.1em no-repeat}
+}
 .nano-editor{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg)}
 .nano-title,.nano-bar{display:flex;justify-content:space-between;background:var(--fg);color:var(--bg);padding:4px 12px;overflow-wrap:anywhere}
 .nano-textarea{resize:none;flex:1;padding:12px;outline:none}
@@ -43,28 +36,13 @@ a:hover,button:hover{text-decoration:underline}
 </head>
 <body>
   <main class="terminal-shell" aria-label="lordfunion.dev terminal">
-    <section class="terminal-window">
-      <div class="terminal-bar">
-        <span class="terminal-title">lordfunion.dev:/main</span>
-        <a class="hub-return" href="/">← Home</a>
-      </div>
-
-      <div id="screen" class="terminal-screen">
-        <pre class="site-logo" aria-hidden="true">
- _               _  __             _
-| | ___  _ __ __| |/ _|_   _ _ __ (_) ___  _ __
-| |/ _ \| '__/ _` | |_| | | | '_ \| |/ _ \| '_ \
-| | (_) | | | (_| |  _| |_| | | | | | (_) | | | |
-|_|\___/|_|  \__,_|_|  \__,_|_| |_|_|\___/|_| |_|
-        </pre>
-        <div id="output" role="log" class="terminal-output"></div>
-        <form id="prompt-form" class="prompt-line" autocomplete="off">
-          <label for="command-input" class="prompt-label">visitor@lordfunion.dev:~$</label>
-          <input id="command-input" class="command-input" type="text" spellcheck="false" autocapitalize="none" autocorrect="off" autofocus>
-          <button class="terminal-submit" aria-label="Run command" type="submit">↵</button>
-        </form>
-      </div>
-    </section>
+    <div id="screen" class="terminal-screen">
+      <div id="output" role="log"></div>
+      <form id="prompt-form" class="prompt-line" autocomplete="off">
+        <label for="command-input" class="prompt-label">visitor@lordfunion:~$</label>
+        <input id="command-input" class="command-input" type="text" placeholder=" " aria-label="Shell command" spellcheck="false" autocapitalize="none" autocorrect="off" enterkeyhint="go" autofocus>
+      </form>
+    </div>
   </main>
 
   <noscript><style>.terminal-shell{display:none}</style>
@@ -81,7 +59,7 @@ a:hover,button:hover{text-decoration:underline}
     </p>
   </noscript>
 
-  <script src="/app.js?v=shell-20261219"></script>
+  <script src="/app.js?v=linux-20261219b"></script>
 </body>
 </html>
 
