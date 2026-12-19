@@ -645,6 +645,13 @@
 
   function updatePrompt() {
     promptLabel.textContent = getPrompt();
+    if (terminalTitle) terminalTitle.textContent = isWindowsMode() ? "cmd.exe — "+displayPath(state.cwd) : USER+"@"+HOST+": "+displayPath(state.cwd);
+    if (!isWindowsMode()) {
+      const cwd = document.createElement("span");
+      cwd.className = "cwd";
+      cwd.textContent = displayPath(state.cwd);
+      promptLabel.replaceChildren(USER+"@"+HOST+":",cwd,"$");
+    }
   }
 
   function updateShellChrome() {
@@ -1016,96 +1023,112 @@
     appendLine(`               ${String(dirCount).padStart(2, " ")} Dir(s)  999,999,999,999 bytes free`);
   }
 
+  let captured = null;
+  // Tokenize operators separately so quoted text never becomes a redirect.
   function parseShellInput(raw) {
-    const args = [];
-    let current = "";
-    let quote = "";
-    let escaping = false;
-
-    for (const char of raw) {
-      if (escaping) {
-        current += char;
-        escaping = false;
-        continue;
+    const stages = [[]];
+    let word = "", quote = "", active = false;
+    const flush = () => {
+      if (active) stages.at(-1).push(word);
+      word = "";
+      active = false;
+    };
+    for (let i = 0; i < raw.length; i++) {
+      const c = raw[i];
+      if (!isWindowsMode() && c === "\\" && quote !== "'" && i+1 < raw.length) {
+        const next = raw[++i];
+        word += quote && !'\\$"'.includes(next) ? "\\" + next : next;
+        active = true;
+      } else if (quote && c === quote) {
+        quote = "";
+      } else if (!quote && (c === "'" || c === '"')) {
+        quote = c;
+        active = true;
+      } else if (!quote && /\s/.test(c)) {
+        flush();
+      } else if (!quote && c === "|") {
+        flush();
+        stages.push([]);
+      } else if (!quote && c === ">") {
+        flush();
+        const append = raw[i+1] === ">";
+        if (append) i++;
+        stages.at(-1).push({append});
+      } else if (c === "$" && quote !== "'" && !isWindowsMode()) {
+        const match = raw.slice(i+1).match(/^(?:\{(\w+)\}|(\w+))/);
+        const key = match && (match[1] || match[2]);
+        word += match ? (Object.hasOwn(shellEnv,key) ? shellEnv[key] : "") : "$";
+        if (match) i += match[0].length;
+        active = true;
+      } else {
+        word += c;
+        active = true;
       }
-
-      if (char === "\\" && !isWindowsMode()) {
-        escaping = true;
-        continue;
-      }
-
-      if (quote) {
-        if (char === quote) {
-          quote = "";
-        } else {
-          current += char;
-        }
-        continue;
-      }
-
-      if (char === "'" || char === "\"") {
-        quote = char;
-        continue;
-      }
-
-      if (/\s/.test(char)) {
-        if (current) {
-          args.push(current);
-          current = "";
-        }
-        continue;
-      }
-
-      current += char;
     }
-
-    if (escaping) {
-      current += "\\";
+    flush();
+    if (quote) return {error:"unclosed quote"};
+    if (stages.some(stage => !stage.length || typeof stage[0] !== "string"))
+      return {error:"expected command"};
+    const last = stages.at(-1);
+    const index = last.findIndex(token => typeof token !== "string");
+    let redirect = null;
+    if (index !== -1) {
+      if (index !== last.length-2 || typeof last[index+1] !== "string" || !last[index+1])
+        return {error:"expected a filename after > or >>"};
+      redirect = {append:last[index].append,target:last[index+1]};
+      last.splice(index);
     }
-
-    if (quote) {
-      return { args: [], error: "unexpected EOF while looking for matching quote" };
-    }
-
-    if (current) {
-      args.push(current);
-    }
-
-    return { args, error: "" };
+    if (stages.some(stage => stage.some(token => typeof token !== "string")))
+      return {error:"redirect only at the end of a pipeline"};
+    return {args:stages.shift(),filters:stages,redirect};
   }
 
-  function splitRedirect(args) {
-    const nextArgs = [];
-    let redirect = null;
-
-    for (let index = 0; index < args.length; index += 1) {
-      const arg = args[index];
-
-      if (arg === ">" || arg === ">>") {
-        const target = args[index + 1];
-        if (!target) {
-          return { args: nextArgs, redirect: null, error: `syntax error near unexpected token '${arg}'` };
-        }
-
-        redirect = { append: arg === ">>", target };
-        index += 1;
-        continue;
-      }
-
-      if (arg.startsWith(">>") && arg.length > 2) {
-        redirect = { append: true, target: arg.slice(2) };
-        continue;
-      }
-
-      if (arg.startsWith(">") && arg.length > 1) {
-        redirect = { append: false, target: arg.slice(1) };
-        continue;
-      }
-
-      nextArgs.push(arg);
+  function runPipeline(parsed) {
+    const [name,...args] = parsed.args;
+    const sources = {cat:commandCat,ls:commandLs,echo:commandEcho,printf:commandPrintf,
+      find:commandFind,grep:commandGrep,head:commandHead,tail:commandTail,
+      env:commandEnv,printenv:commandPrintenv,pwd:()=>commandPwd()};
+    if (!Object.hasOwn(sources,name)) return appendLine(name + ": cannot pipe this command");
+    const lines = [];
+    const before = output.childElementCount;
+    captured = lines;
+    try {
+      sources[name](args);
+    } finally {
+      captured = null;
     }
-
-    return { args: nextArgs, redirect, error: "" };
+    if (output.childElementCount !== before) return;
+    if (lines.some(line => line.startsWith(name + ": ") && /No such file or directory|Is a directory/.test(line)) && !["printf","echo"].includes(name)) {
+      return emitLines(lines);
+    }
+    let data = lines.flatMap(line => line.split("\n"));
+    for (const [cmd,...opts] of parsed.filters) {
+      const flags = opts.filter(s => s.startsWith("-")).join("");
+      if (cmd === "grep") {
+        const pattern = opts.find(s => !s.startsWith("-"));
+        if (pattern === undefined) return appendLine("grep: missing pattern");
+        const norm = s => flags.includes("i") ? s.toLowerCase() : s;
+        data = data.flatMap((s,i) => norm(s).includes(norm(pattern)) !== flags.includes("v")
+          ? [flags.includes("n") ? (i+1)+":"+s : s] : []);
+      } else if (cmd === "head" || cmd === "tail") {
+        const n = Number((opts.at(-1) ?? "10").replace(/^-(?:n)?/,""));
+        if (!Number.isSafeInteger(n) || n < 0) return appendLine(cmd + ": invalid count");
+        data = !n || cmd === "head" ? data.slice(0,n) : data.slice(-n);
+      } else if (cmd === "sort") {
+        data.sort(flags.includes("n") ? (a,b)=>parseFloat(a)-parseFloat(b) : undefined);
+        if (flags.includes("r")) data.reverse();
+        if (flags.includes("u")) data = [...new Set(data)];
+      } else if (cmd === "uniq") {
+        data = data.filter((s,i,a) => !i || s !== a[i-1]);
+      } else if (cmd === "wc") {
+        const text = data.map(s => s+"\n").join("");
+        const counts = {l:data.length,w:(text.match(/\S+/g)||[]).length,c:new TextEncoder().encode(text).length};
+        data = [Object.keys(counts).filter(k => !flags || flags.includes(k)).map(k=>counts[k]).join(" ")];
+      } else if (cmd !== "cat") {
+        return appendLine(cmd + ": unsupported filter (try grep, head, tail, sort, uniq or wc)");
+      }
+    }
+    emitLines(data,parsed.redirect,"pipeline");
   }
 
   function writeRedirect(redirect, lines, commandName) {
@@ -1131,6 +1154,7 @@
   function emitLines(lines, redirect = null, commandName = "bash") {
     const outputLines = Array.isArray(lines) ? lines : [String(lines)];
 
+    if (captured) { captured.push(...outputLines); return; }
     if (redirect) {
       writeRedirect(redirect, outputLines, commandName);
       return;
@@ -1157,22 +1181,20 @@
       appendLine("(c) Lord Funion. All rights reserved.");
       blank();
     } else {
-      appendLine("[boot] lordfunion.dev ready");
-      appendLine("[boot] interactive shell mounted at /home/visitor");
+      appendLine("Welcome to Lord Funion Linux · browser edition");
     }
+    appendLine("Local files stay in this browser. No server access.");
     blank();
+    appendLine(["Try ",{type:"command",value:"help"}," for commands or ",
+      {type:"command",value:"ls projects"}," to look around."]);
+    blank();
+    appendLine([{text:getPrompt()+" ",className:"dim"},"links"]);
     printLinks();
-    blank();
-    appendLine([
-      "Type ",
-      { type: "command", value: "help" },
-      " for commands, or click a link.",
-    ]);
     blank();
   }
 
   function printLinks() {
-    appendLine("main links:");
+    appendLine("Available projects:");
     for (const link of LINKS.filter((candidate) => candidate.featured)) {
       appendLine([
         "  ",
@@ -1183,6 +1205,10 @@
   }
 
   function commandHelp() {
+    appendLine("Tab completes commands and paths. ↑/↓ recall commands. Ctrl+C cancels. Ctrl+L clears.");
+    appendLine("Ctrl+A/E move to start/end. Ctrl+U/K cut left/right. Ctrl+Y pastes the cut text.");
+    appendLine("Pipes: ls projects | sort | head -n 3   •   Files: echo hello > note.txt");
+    appendLine("Filters: grep, head, tail, sort, uniq, wc, cat");
     appendLine("available commands:");
     printCommandList(getCommandTable());
     blank();
@@ -1373,6 +1399,10 @@
         continue;
       }
 
+      if (captured || redirect || args.includes("-1")) {
+        lines.push(...entries);
+        continue;
+      }
       lines.push(entries.map((entry) => formatEntry(path, entry)).join("  "));
     }
 
@@ -2153,7 +2183,7 @@
     const editor = document.createElement("div");
     editor.className = "nano-editor";
     editor.innerHTML = `
-      <div class="nano-title">GNU nano 8.0<span>${displayPath(path)}</span></div>
+      <div class="nano-title">GNU nano 8.0<span></span></div>
       <textarea class="nano-textarea" spellcheck="false"></textarea>
       <div class="nano-bar">
         <button type="button" data-action="save">^S Save</button>
@@ -2161,6 +2191,7 @@
       </div>
     `;
 
+    editor.querySelector(".nano-title span").textContent = displayPath(path);
     const textarea = editor.querySelector(".nano-textarea");
     textarea.value = existingNode ? getContentLines(existingNode).join("\n") : "";
 
@@ -2416,11 +2447,13 @@
 
   function clearScreen() {
     output.replaceChildren();
+    document.querySelector(".site-logo").hidden = true;
   }
 
   function runCommand(rawCommand, options = { recordHistory: true }) {
     const raw = rawCommand.trim();
     if (!raw) {
+      appendLine(getPrompt());
       return;
     }
 
@@ -2430,7 +2463,7 @@
     ]);
 
     if (options.recordHistory) {
-      state.history.push(raw);
+      if (state.history.at(-1) !== raw) state.history.push(raw);
       state.historyIndex = state.history.length;
     }
 
@@ -2446,13 +2479,9 @@
     }
 
     const command = rawCommandName.toLowerCase();
-    const redirected = splitRedirect(args);
-    if (redirected.error) {
-      appendLine(`bash: ${redirected.error}`);
-      return;
-    }
-    const commandArgs = redirected.args;
-    const redirect = redirected.redirect;
+    if (parsed.filters.length) return runPipeline(parsed);
+    const commandArgs = args;
+    const redirect = parsed.redirect;
 
     if (command === "help" || command === "?") {
       commandHelp();
@@ -2597,7 +2626,7 @@
     } else if (isWindowsMode() && command === "exit") {
       commandMode(["unix"]);
     } else if (command === "exit" || command === "logout") {
-      appendLine("logout");
+      window.location.href = "/";
     } else if (command === "sudo") {
       appendLine(`${USER} is not in the sudoers file. This incident will be reported.`);
     } else if (command === "xyzzy") {
@@ -2611,62 +2640,87 @@
 
   function handleCommandCompletion() {
     const raw = input.value;
-    const trimmedStart = raw.trimStart();
-
-    if (!trimmedStart || /\s/.test(trimmedStart)) {
-      return;
+    const prefix = raw.slice(0,input.selectionStart);
+    const token = prefix.match(/[^\s|]*$/)[0];
+    const before = prefix.slice(0,prefix.length-token.length);
+    const rest = raw.slice(input.selectionStart);
+    let matches;
+    if (!before.trim() || before.trimEnd().endsWith("|")) {
+      const names = before.trim() ? ["grep","head","tail","sort","uniq","wc","cat"] : getCommandNames();
+      matches = [...new Set(names)].filter(n=>n.startsWith(token.toLowerCase()));
+    } else {
+      const slash = Math.max(token.lastIndexOf("/"),isWindowsMode()?token.lastIndexOf("\\"):-1);
+      const base = token.slice(0,slash+1);
+      const dir = resolvePath(base || ".");
+      const node = getNode(dir);
+      const part = token.slice(slash+1);
+      matches = (node?.entries || []).filter(n=>n.toLowerCase().startsWith(part.toLowerCase())
+        && (!n.startsWith(".") || part.startsWith(".")))
+        .map(n => base+n+(getNode(childPath(dir,n))?.type==="dir" ? (isWindowsMode()?"\\":"/") : ""));
+      if (/^cd\s/.test(before)) matches = matches.filter(n=>/[\\/]$/.test(n));
     }
-
-    const matches = getCommandNames().filter((name) => name.startsWith(trimmedStart.toLowerCase()));
-    if (matches.length === 1) {
-      input.value = `${matches[0]} `;
-      return;
-    }
-
-    if (matches.length > 1) {
-      appendLine([
-        { text: `${getPrompt()} `, className: "dim" },
-        raw,
-      ]);
+    if (!matches.length) return;
+    let value = matches[0];
+    if (matches.length>1) {
+      while (value && !matches.every(n=>n.startsWith(value))) value=value.slice(0,-1);
+      appendLine(getPrompt()+" "+raw);
       appendLine(matches.join("  "));
+      if (value.length<=token.length) return;
+    } else {
+      if (/\s/.test(value)) value = '"'+value+'"';
+      if (!/[\\/]$/.test(value) && !rest) value+=" ";
     }
+    input.value=before+value+rest;
+    input.setSelectionRange(before.length+value.length,before.length+value.length);
   }
 
-  form.addEventListener("submit", (event) => {
+  let draft = "", killed = "";
+  form.addEventListener("submit", event => {
     event.preventDefault();
     const raw = input.value;
-    input.value = "";
+    input.value = draft = "";
+    state.historyIndex = state.history.length;
     runCommand(raw);
+    if (!input.disabled) input.focus();
   });
 
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      state.historyIndex = Math.max(0, state.historyIndex - 1);
-      input.value = state.history[state.historyIndex] || "";
-    } else if (event.key === "ArrowDown") {
-      event.preventDefault();
-      state.historyIndex = Math.min(state.history.length, state.historyIndex + 1);
-      input.value = state.history[state.historyIndex] || "";
-    } else if (event.key === "Tab") {
-      event.preventDefault();
+  input.addEventListener("keydown", event => {
+    if (event.isComposing || event.altKey || event.metaKey) return;
+    const key = event.ctrlKey ? "ctrl-"+event.key.toLowerCase() : event.key;
+    const pos = input.selectionStart, end = input.selectionEnd;
+    if (key==="ArrowUp" || key==="ArrowDown" || key==="ctrl-p" || key==="ctrl-n") {
+      if (state.historyIndex===state.history.length) draft=input.value;
+      const delta = key==="ArrowUp" || key==="ctrl-p" ? -1 : 1;
+      state.historyIndex=Math.max(0,Math.min(state.history.length,state.historyIndex+delta));
+      input.value=state.history[state.historyIndex] ?? draft;
+    } else if (key==="Tab" && !event.shiftKey && input.value) {
       handleCommandCompletion();
-    } else if (event.ctrlKey && event.key.toLowerCase() === "l") {
-      event.preventDefault();
+    } else if (key==="ctrl-l") {
       clearScreen();
-    } else if (event.ctrlKey && event.key.toLowerCase() === "c") {
-      event.preventDefault();
-      appendLine([
-        { text: `${getPrompt()} `, className: "dim" },
-        input.value,
-        "^C",
-      ]);
-      input.value = "";
-    }
+    } else if (key==="ctrl-c") {
+      if (pos!==end || window.getSelection().toString()) return;
+      appendLine(getPrompt()+" "+input.value+"^C");
+      input.value=draft="";
+      state.historyIndex=state.history.length;
+    } else if (key==="ctrl-a" || key==="ctrl-e") {
+      const to=key==="ctrl-a"?0:input.value.length;
+      input.setSelectionRange(to,to);
+    } else if (key==="ctrl-k" || key==="ctrl-u") {
+      const from=key==="ctrl-k"?pos:0, to=key==="ctrl-k"?input.value.length:end;
+      killed=input.value.slice(from,to);
+      input.setRangeText("",from,to,"start");
+    } else if (key==="ctrl-y") {
+      input.setRangeText(killed,pos,end,"end");
+    } else if (key==="ctrl-d") {
+      if (!input.value) runCommand("exit");
+      else input.setRangeText("",pos,Math.max(end,pos+1),"start");
+    } else return;
+    event.preventDefault();
+    scrollToBottom();
   });
 
-  screen.addEventListener("click", () => {
-    input.focus();
+  screen.addEventListener("click", event => {
+    if (!event.target.closest("a,button,input") && !window.getSelection().toString()) input.focus();
   });
 
   fileSystem = loadFileSystem();
