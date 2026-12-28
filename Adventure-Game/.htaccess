@@ -1,0 +1,2 @@
+# Preserve old published Adventure Game links after the rename.
+RedirectMatch 301 ^/Adventure-Game/?$ https://lordfunion.dev/realmbound/
