@@ -64,7 +64,7 @@
     {
       command: "holywars",
       aliases: ["holywarsgame", "holy-wars", "holy wars"],
-      href: "/HolyWarsGame",
+      href: "/HolyWarsGame/",
       label: "Holy Wars Game",
       description: "open the other game",
       featured: true,
