@@ -62,6 +62,14 @@
       featured: true,
     },
     {
+      command: "lastwatch",
+      aliases: ["last-watch", "the-last-watch"],
+      href: "/holywars/",
+      label: "HolyWars · The Last Watch",
+      description: "build a village and defend the valley",
+      featured: true,
+    },
+    {
       command: "holywars",
       aliases: ["holywarsgame", "holy-wars", "holy wars"],
       href: "/HolyWarsGame/",
@@ -207,6 +215,7 @@
     "tandem",
     "gdnn",
     "grep",
+    "lastwatch",
     "holywars",
     "dinoswords",
     "github",
@@ -248,6 +257,7 @@
     "copy",
     "del",
     "erase",
+    "lastwatch",
     "holywars",
     "links",
     "md",
@@ -338,7 +348,7 @@
     },
     "/home/visitor/projects": {
       type: "dir",
-      entries: ["CEleste", "CEleste-Studio", "DinoSwords", "Tandem", "GDNN", "GitHub", "Realmbound", "HolyWarsGame", "lordfunion.dev"],
+      entries: ["CEleste", "CEleste-Studio", "DinoSwords", "Tandem", "GDNN", "GitHub", "Realmbound", "LastWatch", "HolyWarsGame", "lordfunion.dev"],
     },
     "/home/visitor/projects/Adventure-Game": {
       type: "link",
@@ -366,6 +376,7 @@
       href: "https://github.com/Lord-Funion",
       description: "source profile",
     },
+    "/home/visitor/projects/LastWatch": {type: "link", href: "/holywars/", description: "HolyWars · The Last Watch"},
     "/home/visitor/projects/HolyWarsGame": {
       type: "link",
       href: "/HolyWarsGame",
@@ -2486,7 +2497,7 @@
       commandOpen(["adventure"]);
     } else if (command === "holywars") {
       commandOpen(["holywars"]);
-    } else if (command === "tandem" || command === "gdnn" || command === "dinoswords" || command === "github" || command === "celeste" || command === "celedit" || command === "studio") {
+    } else if (command === "lastwatch" || command === "tandem" || command === "gdnn" || command === "dinoswords" || command === "github" || command === "celeste" || command === "celedit" || command === "studio") {
       commandOpen([command]);
     } else if (command === "projects" || command === "project") {
       commandProjects();

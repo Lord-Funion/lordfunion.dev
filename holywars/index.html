@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="canonical" href="https://lordfunion.dev/holywars/" />
+    <meta name="description" content="Play HolyWars · The Last Watch, a Christian incremental strategy game. Build a village, shelter refugees and defend the valley across 25 encounters." />
+    <title>HolyWars · The Last Watch</title>
+    <link rel="icon" href="crest.svg" />
+    <link rel="stylesheet" href="game.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <h1><img src="crest.svg" alt="" />HolyWars</h1>
+        <span id="name"></span><button data-do="guide">Guide</button
+        ><button data-do="settings">Settings</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <canvas
+        id="land"
+        aria-label="A church above the fields of the valley"
+        role="img"
+      ></canvas>
+      <div class="banner">
+        <b id="chapter"></b><span id="goal"></span
+        ><button data-do="tab:3" id="next">Campaign →</button>
+      </div>
+      <div id="warning" role="alert"></div>
+      <div class="layout">
+        <aside>
+          <h2>Stores</h2>
+          <div id="stores"></div>
+          <div id="strength"></div>
+          <div id="dispatch"></div>
+        </aside>
+        <section>
+          <nav aria-label="Kingdom"></nav>
+          <div id="view"></div>
+        </section>
+      </div>
+      <footer>
+        <button data-do="journal">Chronicle</button
+        ><span id="news" role="status"></span>
+      </footer>
+    </main>
+    <dialog aria-labelledby="title">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <div id="paper"></div>
+    </dialog>
+    <script src="world.js"></script>
+    <script src="engine.js"></script>
+    <script src="save.js"></script>
+    <script src="valley.js"></script>
+    <script src="icons.js"></script>
+    <script src="ui.js"></script>
+  </body>
+</html>

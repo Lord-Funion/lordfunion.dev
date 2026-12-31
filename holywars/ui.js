@@ -1,0 +1,741 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const modal = document.querySelector("dialog");
+const tabs = ["Village", "Works", "Watch", "Campaign", "Journeys"];
+let conflict = false;
+let locked = false,
+  s = load(),
+  tab = 0,
+  batch = 1,
+  fight = null,
+  scene = "",
+  clock = Date.now(),
+  audio;
+const esc = (x) =>
+  String(x)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const fmt = (x) => Math.floor(x).toLocaleString("en-US");
+const compact = (x) =>
+  x < 10000
+    ? fmt(x)
+    : new Intl.NumberFormat("en", {
+        notation: "compact",
+        maximumFractionDigits: 1,
+      }).format(x);
+const btn = (action, label, disabled = false, style = "action") =>
+  `<button class="${style}" data-do="${action}" ${disabled ? "disabled" : ""}>${label}</button>`;
+const cost = (c) =>
+  '<div class="price">' +
+  keys(c)
+    .map(
+      (k) =>
+        `<span class="${s.stock[k] < c[k] ? "low" : ""}" title="${k}" aria-label="${c[k]} ${k}">${icon(k)}${fmt(c[k])}</span>`,
+    )
+    .join("") +
+  "</div>";
+const head = (label, right = "") =>
+  '<div class="line"><h2>' + label + "</h2>" + right + "</div>";
+const row = (img, title, desc, control = "", amount = "") =>
+  `<div class="row">${icon(img)}<div class="info"><h3>${title}</h3><small>${desc}</small></div>${amount}${control}</div>`;
+const supply = (c) =>
+  keys(c)
+    .map((k) => fmt(c[k]) + " " + k)
+    .join(", ");
+function roster(watch) {
+  const bulk = [1, 5, 10]
+    .map(
+      (n) =>
+        `<button aria-pressed="${batch === n}" data-do="batch:${n}">×${n}</button>`,
+    )
+    .join("");
+  let html = head(
+    watch ? "The watch" : "Workers",
+    '<div class="controls">' + bulk + "</div>",
+  );
+  for (let [k, [name, , desc, req, p]] of Object.entries(jobs)) {
+    if (!!p !== watch || (req && !s.built[req])) continue;
+    let c = price(s, k, batch),
+      max = s.crew[k] + batch > 100;
+    html += row(
+      watch
+        ? "watch"
+        : {
+            peasant: "gold",
+            logger: "wood",
+            farmer: "grain",
+            miner: "iron",
+            smith: "steel",
+            merchant: "silver",
+            scribe: "pages",
+          }[k],
+      name + " <b>" + s.crew[k] + "</b>",
+      desc + (s.journey?.unit === k ? " · 1 away" : ""),
+      btn(
+        "hire:" + k,
+        max ? "Limit" : watch ? "Train" : "Hire",
+        max || !can(s, c),
+      ),
+      max ? "" : cost(c),
+    );
+  }
+  if (watch && s.built.stable)
+    html += row(
+      "grain",
+      "Hill pasture",
+      riders(s) +
+        " grain / s · " +
+        (s.built.saddle ? "3×" : "2×") +
+        " paladin strength while fed",
+      btn("feed", s.feed ? "Rest mounts" : "Feed mounts"),
+    );
+  if (!watch && s.stage >= 3 && !s.built.church)
+    html += '<p class="sub">Build the parish church to welcome scribes.</p>';
+  if (!s.built[watch ? "yard" : "mine"])
+    html +=
+      '<p class="sub">' +
+      (watch
+        ? "Build barracks to train squires."
+        : "Miners join when the mine opens.") +
+      "</p>";
+  if (!watch && s.built.market)
+    html +=
+      head("Bazaar") +
+      '<p>Exchange 100 gold for one shipment.</p><div class="controls">' +
+      ["wood", "grain", "iron", "steel", "silver"]
+        .map((k) =>
+          btn(
+            "trade:" + k,
+            (k === "silver" ? 10 : k === "steel" ? 20 : 60) + " " + k,
+            s.stock.gold < 100,
+            "outline",
+          ),
+        )
+        .join("") +
+      "</div>";
+  return html;
+}
+function construction() {
+  let html = head("Construction"),
+    later = [],
+    done = [];
+  for (let [k, [name, c, desc, stage, req]] of Object.entries(works)) {
+    if (s.built[k]) done.push(row("home", name, desc));
+    else if (s.stage < stage || (req && !s.built[req]))
+      later.push(
+        row(
+          "tool",
+          name,
+          s.stage < stage
+            ? "After encounter " + stage
+            : req === "glade"
+              ? "Search the glade in Journeys"
+              : "Needs " + works[req][0],
+        ),
+      );
+    else
+      html += row(
+        k.startsWith("plate") ? "shards" : "home",
+        name,
+        desc,
+        btn("build:" + k, "Build", !can(s, c)),
+        cost(c),
+      );
+  }
+  if (!html.includes("data-do")) html += "<p>All available works complete.</p>";
+  if (later.length)
+    html +=
+      "<details><summary>Upcoming works · " +
+      later.length +
+      "</summary>" +
+      later.join("") +
+      "</details>";
+  if (done.length)
+    html +=
+      "<details><summary>Completed · " +
+      done.length +
+      "</summary>" +
+      done.join("") +
+      "</details>";
+  return html;
+}
+function journeys() {
+  let html = "",
+    e = relief[s.aid.length];
+  if (e && s.stage >= 4 + 5 * s.aid.length && !s.built.church)
+    html += "<p>Build the parish church in Works to organize relief.</p>";
+  if (e && s.stage >= 4 + 5 * s.aid.length && s.built.church) {
+    html += head(e[0]) + "<p>" + e[1] + "</p>";
+    for (let i of [0, 1]) {
+      const c = e[3 + 2 * i];
+      html += row(
+        "home",
+        e[2 + 2 * i],
+        supply(c),
+        btn("aid:" + i, "Help", !can(s, c)),
+      );
+    }
+    html += "<small>For reflection · " + e[6] + "</small>";
+  }
+  html += head("Expeditions");
+  if (s.stage < 2) return html + "<p>The road opens after encounter 2.</p>";
+  if (fight && !fight.done)
+    html += "<p>Finish the battle before sending a guard.</p>";
+  else if (s.journey)
+    html +=
+      "<p>" +
+      jobs[s.journey.unit][0] +
+      " away · " +
+      missions[s.journey.i][0] +
+      " · " +
+      s.journey.left +
+      "s</p>";
+  else
+    html +=
+      '<p class="sub">One guard leaves the watch until the journey ends.</p>';
+  missions.forEach(([name, time, reward], i) => {
+    let needs = i === 4 && !s.crew.master;
+    html += row(
+      i < 3 ? keys(reward)[0] : "shards",
+      name,
+      needs
+        ? "Needs a master paladin"
+        : Math.ceil(time / (s.built.roads ? 2 : 1)) + "s · " + supply(reward),
+      btn(
+        "travel:" + i,
+        "Send",
+        needs || !!s.journey || !power(s) || !!(fight && !fight.done),
+      ),
+    );
+  });
+  return html;
+}
+function ending() {
+  const lines = [
+    [
+      "The traveler returns to pay another stranger’s room fee.",
+      "The litter from the roadside still hangs by the door.",
+    ],
+    ["Neighbors plant a common field.", "Bread comes downriver every Friday."],
+    [
+      "Former soldiers share the miller’s table.",
+      "The provision cart now carries flour to the border.",
+    ],
+    [
+      "The rescue boats become a fishing fleet.",
+      "The ferrymen teach the village children to row.",
+    ],
+    [
+      "A family from the regent’s household helps refill the granary.",
+      "The winter quarters become a permanent guesthouse.",
+    ],
+  ];
+  return s.aid.map((v, i) => lines[i][v]).join(" ");
+}
+function convoy(f) {
+  if (s.stage < 2) return "";
+  if (!f.cart)
+    return "<small>The convoy scattered. The watch can still win.</small>";
+  if (f.covered) return "<small>The reserve is guarding the convoy.</small>";
+  if ([1, 4].includes(f.round))
+    return (
+      '<div class="row"><div class="info"><b>Raid on the convoy</b><small>Use Shield this order or spend one reserve to cover it.</small></div>' +
+      btn("cover", "Cover · 1", !f.reserve, "outline") +
+      "</div>"
+    );
+  return "<small>Convoy intact · save it for an extra shard and wood.</small>";
+}
+function campaign() {
+  if (s.stage === 25)
+    return (
+      head("The valley is safe") +
+      "<p>The banners come down. At the church door the miller hands his old enemy a hammer. The first roof they mend together belongs to a widow from the pass.</p><p>" +
+      ending() +
+      "</p><p>Five parishes sheltered · " +
+      s.losses +
+      " retreats · " +
+      s.trips +
+      " journeys</p>" +
+      head("Legacy", s.marks + (s.marks === 1 ? " seal" : " seals")) +
+      legacies
+        .map((v, i) =>
+          row(
+            "watch",
+            v.split(" · ")[0],
+            v.split(" · ")[1],
+            btn(
+              "inherit:" + i,
+              s.legacy.includes(i) ? "Kept" : "1 seal",
+              !s.marks || s.legacy.includes(i),
+            ),
+          ),
+        )
+        .join("") +
+      '<p>Start again with your legacy. The watch and stores will reset.</p><div class="controls">' +
+      btn("replay:0", "New campaign") +
+      btn("replay:1", "Hard · +55% enemy HP", false, "outline") +
+      "</div>"
+    );
+  if (fight?.done)
+    return (
+      head(fight.done) +
+      "<p>" +
+      esc(fight.result) +
+      "</p><p>" +
+      fight.correct +
+      " counters in " +
+      fight.round +
+      " orders.</p>" +
+      btn("dismiss", fight.done === "Victory" ? "Continue" : "Regroup")
+    );
+  let [name, story] = foes[s.stage],
+    f = fight;
+  let html =
+    head(name, "<strong>" + fmt(f ? f.hp : health(s)) + " HP</strong>") +
+    '<progress aria-label="Enemy health" max="' +
+    health(s) +
+    '" value="' +
+    (f ? f.hp : health(s)) +
+    '"></progress>';
+  if (!f) {
+    const reason = gate(s),
+      rec = Math.ceil(health(s) / (s.stage === 21 ? 12 : 18.45));
+    return (
+      html +
+      "<p>" +
+      story +
+      '</p><p class="sub">10 orders · ' +
+      rec +
+      " suggested strength with reserve charges" +
+      ([10, 19, 24].includes(s.stage)
+        ? " · Mistakes let them recover."
+        : [1, 5, 9, 20].includes(s.stage)
+          ? " · Misses cost two orders."
+          : "") +
+      "</p>" +
+      (reason
+        ? '<p class="accent">' + reason + "</p>"
+        : power(s) < rec
+          ? '<p class="accent">Understrength. A retreat can cost one guard.</p>'
+          : "") +
+      btn("fight", "Take the field", !!reason)
+    );
+  }
+  return (
+    html +
+    head(tells[f.signal], 10 - f.round + " left") +
+    '<p class="sub">Shield stops charges. Flank beats walls. Volley catches scattered foes.</p><div class="controls">' +
+    tactics.map((t, i) => btn("order:" + i, t)).join("") +
+    btn("order:3", "Reserve · " + f.reserve + "/2", f.reserve < 2, "outline") +
+    '</div><p role="status">' +
+    (f.last || "Choose an order.") +
+    (f.first !== null
+      ? " · " + (4 - f.round + f.first) + " until regroup"
+      : "") +
+    "</p>" +
+    convoy(f) +
+    btn("withdraw", "Withdraw", false, "outline")
+  );
+}
+function objective() {
+  if (fight) return fight.done || "Read their formation and give an order.";
+  if (s.stage === 25) return "The valley is safe.";
+  if (s.stage >= 3 && !s.built.church)
+    return "Build the parish church in Works.";
+  if (!s.crew.peasant && !s.stage) return "Hire a peasant to earn gold.";
+  if (!power(s)) return "Train a page in the Watch.";
+  return (
+    gate(s) || "Face " + foes[s.stage][0] + " · " + (s.stage + 1) + " / 25"
+  );
+}
+// Patch only changed text and attributes during ticks, preserving keyboard focus.
+function sync(node, next) {
+  if (node.isEqualNode(next)) return;
+  if (node.nodeType === 3) {
+    node.data = next.data;
+    return;
+  }
+  for (let a of [...node.attributes])
+    if (
+      !next.hasAttribute(a.name) &&
+      !(node.tagName === "DETAILS" && a.name === "open")
+    )
+      node.removeAttribute(a.name);
+  for (let a of next.attributes)
+    if (node.getAttribute(a.name) !== a.value)
+      node.setAttribute(a.name, a.value);
+  while (node.childNodes.length > next.childNodes.length)
+    node.lastChild.remove();
+  [...next.childNodes].forEach((child, i) => {
+    const old = node.childNodes[i];
+    if (!old) node.append(child.cloneNode(true));
+    else if (child.nodeName !== old.nodeName)
+      old.replaceWith(child.cloneNode(true));
+    else sync(old, child);
+  });
+}
+function display(id, html) {
+  const node = $(id),
+    target = node.cloneNode(false);
+  for (const button of target.querySelectorAll(".row button")) {
+    const title = button.closest(".row").querySelector("h3");
+    if (title)
+      button.setAttribute(
+        "aria-label",
+        button.textContent + " · " + title.textContent.trim(),
+      );
+  }
+  target.innerHTML = html;
+  sync(node, target);
+}
+function render() {
+  document.body.className = ["night", "quiet", "large"]
+    .filter((k) => s[k])
+    .join(" ");
+  const key = [
+    s.stage,
+    s.night,
+    tab === 3 && !fight?.done && s.stage < 25,
+    s.built.yard,
+    s.built.inn,
+    s.built.abbey,
+  ].join();
+  if (scene !== key) {
+    paint($("land"), s, tab === 3 && !fight?.done && s.stage < 25);
+    scene = key;
+  }
+  $("name").textContent = s.name;
+  $("chapter").textContent =
+    (s.hard ? "Hard · " : "") + chapters[Math.min(4, Math.floor(s.stage / 5))];
+  $("goal").textContent = objective();
+  const to = fight
+    ? 3
+    : !s.crew.peasant && !s.stage
+      ? 0
+      : !power(s)
+        ? 2
+        : gate(s).includes("Works")
+          ? 1
+          : gate(s).includes("Journeys")
+            ? 4
+            : gate(s).includes("Bring")
+              ? 2
+              : 3;
+  $("next").dataset.do = "tab:" + to;
+  $("next").textContent = tabs[to] + " →";
+  $("next").hidden = tab === to;
+  $("warning").textContent = conflict
+    ? "Another tab saved. Reload or export this copy first."
+    : locked
+      ? "Autosave unavailable. Export your game in Settings."
+      : "";
+  const r = rates(s);
+  display(
+    "stores",
+    goods
+      .map((k, i) => {
+        let rate = r[k] - (k === "grain" ? riders(s) : 0);
+        if (i >= 3 && !s.stock[k] && !rate && !(k === "shards" && s.stage >= 2))
+          return "";
+        let tag = i < 3 ? "button" : "div";
+        return (
+          "<" +
+          tag +
+          ' class="good" ' +
+          (i < 3
+            ? 'data-do="gather:' + k + '" aria-label="Gather ' + k + '"'
+            : "") +
+          ">" +
+          icon(k) +
+          k[0].toUpperCase() +
+          k.slice(1) +
+          (i < 3 ? "<em>+" + clickValue(s) + "</em>" : "") +
+          "<strong>" +
+          compact(s.stock[k]) +
+          "<small>" +
+          (rate > 0 ? "+" : "") +
+          Number(rate.toFixed(1)) +
+          "/s</small></strong></" +
+          tag +
+          ">"
+        );
+      })
+      .join(""),
+  );
+  display("strength", icon("watch") + " " + fmt(power(s)) + " strength");
+  $("dispatch").textContent = s.journey
+    ? "Journey · " + s.journey.left + "s"
+    : "";
+  $("news").textContent = s.log[0] || "The watch gathers at the church bell.";
+  document
+    .querySelectorAll("nav button")
+    .forEach((b, i) => b.setAttribute("aria-current", String(tab === i)));
+  display(
+    "view",
+    [() => roster(false), construction, () => roster(true), campaign, journeys][
+      tab
+    ](),
+  );
+}
+function openPaper(title, body) {
+  $("paper").innerHTML = '<h2 id="title">' + title + "</h2>" + body;
+  if (!modal.open) modal.showModal();
+}
+function settings() {
+  openPaper(
+    "Settings",
+    '<label>Kingdom name<input type="text" id="realm" maxlength="24" value="' +
+      esc(s.name) +
+      '"></label>' +
+      Object.entries({
+        night: "Night palette",
+        quiet: "Reduce motion",
+        large: "Larger type",
+        sound: "Sound effects",
+      })
+        .map(
+          ([k, v]) =>
+            '<label><input type="checkbox" data-pref="' +
+            k +
+            '" ' +
+            (s[k] ? "checked" : "") +
+            ">" +
+            v +
+            "</label>",
+        )
+        .join("") +
+      '<p class="sub">Autosaves locally · Up to four hours of work while away. Leaving a battle returns you to its start.</p><div class="controls">' +
+      btn("export", "Export") +
+      btn("import", "Import", false, "outline") +
+      btn("reset", "Reset game", false, "outline") +
+      "</div>",
+  );
+}
+function journal() {
+  openPaper(
+    "Chronicle",
+    "<p>" +
+      esc(s.name) +
+      " · " +
+      s.stage +
+      " / 25 · " +
+      s.wins +
+      " campaigns won</p><p>" +
+      s.gathers +
+      " gathers · " +
+      s.trips +
+      " expeditions · " +
+      s.losses +
+      " retreats</p>" +
+      s.aid
+        .map(
+          (v, i) =>
+            "<p><b>" +
+            relief[i][0] +
+            "</b> · " +
+            relief[i][2 + 2 * v] +
+            "<small>" +
+            relief[i][7] +
+            " · " +
+            relief[i][6] +
+            "</small></p>",
+        )
+        .join("") +
+      s.log.map((v) => "<p>" + esc(v) + "</p>").join(""),
+  );
+}
+function guide() {
+  openPaper(
+    "Field guide",
+    "<p>In this fictional valley, a Christian community keeps watch as the Black Regent closes the roads. The church shelters anyone who reaches its doors.</p><h3>Begin</h3><p>Tap gold, wood or grain in Stores to gather. Hire workers for steady income. Train a page, then face the boar. Build the barracks to recruit squires.</p><h3>Defend</h3><p>You have ten orders. Read the enemy’s move and counter it for extra damage. Two counters ready a reserve charge that beats any formation. Save it for the second of the twin enemies. A failed defense may retire one guard from a group. Withdraw to train more.</p><h3>Serve</h3><p>Check Journeys before every fifth battle. Search the glade for shards to restore maps and survey plates. A mounted guard needs one grain each second.</p><p>Starting with the grove, raids can scatter a supply convoy. Shield it or spend a reserve to keep the extra goods. Your main objective is always the safety of the valley.</p><p>These stories are fiction. Scripture references invite reflection. Prayer and faith are never currencies.</p><small>Keys 1–5 switch sections. Escape closes this window.</small>",
+  );
+}
+function change(i) {
+  tab = i;
+  $("view").classList.remove("change");
+  void $("view").offsetWidth;
+  $("view").classList.add("change");
+}
+function sound() {
+  if (!s.sound || !window.AudioContext) return;
+  try {
+    audio ??= new AudioContext();
+    const osc = audio.createOscillator(),
+      g = audio.createGain();
+    osc.frequency.value = 420;
+    osc.frequency.exponentialRampToValueAtTime(160, audio.currentTime + 0.07);
+    g.gain.value = 0.055;
+    g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.08);
+    osc.connect(g).connect(audio.destination);
+    osc.start();
+    osc.stop(audio.currentTime + 0.09);
+  } catch {}
+}
+function reset(next) {
+  s = next;
+  fight = null;
+  batch = 1;
+  change(0);
+  clock = Date.now();
+  conflict = false;
+  locked = false;
+  modal.close();
+}
+function act(a, k) {
+  const n = Number(k);
+  switch (a) {
+    case "tab":
+      change(n);
+      break;
+    case "batch":
+      batch = n;
+      break;
+    case "gather": {
+      gather(s, k);
+      const item = document.querySelector('[data-do="gather:' + k + '"] em');
+      if (!s.quiet && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+        item.animate(
+          [{ transform: "translateY(-4px)" }, { transform: "none" }],
+          { duration: 160 },
+        );
+      break;
+    }
+    case "hire":
+      hire(s, k, batch);
+      break;
+    case "build":
+      build(s, k);
+      break;
+    case "aid":
+      aid(s, n);
+      break;
+    case "travel":
+      if (!fight || fight.done) travel(s, n);
+      break;
+    case "trade":
+      trade(s, k);
+      break;
+    case "feed":
+      s.feed = !s.feed;
+      break;
+    case "fight":
+      fight = encounter(s);
+      break;
+    case "order":
+      order(s, fight, n);
+      if (fight?.done) fight.result = s.log[0];
+      break;
+    case "cover":
+      cover(fight);
+      break;
+    case "withdraw":
+    case "dismiss":
+      fight = null;
+      break;
+    case "inherit":
+      inherit(s, n);
+      break;
+    case "replay":
+      openPaper(
+        "Begin again?",
+        "<p>Your current village will retire. Legacy rewards and unspent seals carry over.</p>" +
+          btn("confirm:" + n, n ? "Start hard campaign" : "Start campaign"),
+      );
+      break;
+    case "confirm":
+      reset(replay(s, !!n));
+      break;
+    case "guide":
+      guide();
+      break;
+    case "journal":
+      journal();
+      break;
+    case "settings":
+      settings();
+      break;
+    case "export":
+      openPaper(
+        "Export game",
+        '<p>Copy this text to keep your save.</p><textarea id="data" rows="7" readonly></textarea>',
+      );
+      $("data").value = JSON.stringify(s);
+      $("data").select();
+      break;
+    case "import":
+      openPaper(
+        "Import game",
+        '<p>Paste a HolyWars save. Loading replaces this campaign.</p><textarea id="data" aria-label="Save text" rows="6"></textarea><p id="error" role="alert"></p>' +
+          btn("load", "Replace campaign"),
+      );
+      break;
+    case "load":
+      try {
+        reset(readSave($("data").value));
+      } catch {
+        $("error").textContent = "Invalid save. Progress unchanged.";
+      }
+      break;
+    case "reset":
+      openPaper(
+        "Erase this game?",
+        "<p>This includes all campaigns and legacy rewards. Export first to keep a copy.</p>" +
+          btn("erase", "Erase and restart"),
+      );
+      break;
+    case "erase":
+      reset(start());
+      break;
+  }
+  render();
+  save(s);
+  sound();
+}
+document.querySelector("nav").innerHTML = tabs
+  .map((t, i) => btn("tab:" + i, t, false, ""))
+  .join("");
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-do]");
+  if (b && !b.disabled) act(...b.dataset.do.split(":"));
+});
+document.addEventListener("change", (e) => {
+  const k = e.target.dataset.pref;
+  if (k) s[k] = e.target.checked;
+  if (e.target.id === "realm")
+    s.name = e.target.value.trim().slice(0, 24) || s.name;
+  render();
+  save(s);
+});
+document.addEventListener("keydown", (e) => {
+  if (
+    !modal.open &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    /^[1-5]$/.test(e.key)
+  )
+    act("tab", String(e.key - 1));
+});
+function tick() {
+  const dt = Math.floor((Date.now() - clock) / 1000);
+  if (dt < 1) return;
+  clock += dt * 1000;
+  advance(s, dt);
+  render();
+  if (dt >= 5 || s.seconds % 5 === 0) save(s);
+}
+window.addEventListener("storage", (event) => {
+  if (event.key === slot) {
+    conflict = true;
+    locked = true;
+    render();
+  }
+});
+setInterval(tick, 500);
+window.addEventListener("pagehide", () => {
+  tick();
+  save(s);
+});
+render();
