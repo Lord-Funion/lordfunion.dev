@@ -17,7 +17,7 @@ function fresh() {
     wins: 0,
     marks: 0,
     legacy: [],
-    night: false,
+    night: true,
     quiet: false,
     large: false,
     sound: false,
@@ -218,11 +218,11 @@ function gate(s) {
   if (s.stage >= 4 + s.aid.length * 5 && s.aid.length < 5)
     return s.built.church
       ? "Help at the parish in Journeys."
-      : "Build the parish church in Works.";
+      : "Build the parish church in Structures.";
   if (s.stage === 14 && !available(s, "master"))
-    return "Bring a master paladin from the Watch.";
+    return "Bring a master paladin from Army.";
   if (s.stage >= 15 && s.stage <= 18 && !s.built["plate" + (s.stage - 15)])
-    return "Build the " + plates[s.stage - 15] + " plate in Works.";
+    return "Build the " + plates[s.stage - 15] + " plate in Structures.";
   if (
     s.stage === 24 &&
     (!available(s, "captain") ||
@@ -230,7 +230,7 @@ function gate(s) {
       !available(s, "knight"))
   )
     return "Bring a knight, a captain and a master paladin.";
-  return power(s) ? "" : "Train a page in the Watch.";
+  return power(s) ? "" : "Train a page in Army.";
 }
 function health(s) {
   return Math.ceil((foes[s.stage]?.[2] || 0) * (s.hard ? 1.55 : 1));

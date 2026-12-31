@@ -1,14 +1,13 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const modal = document.querySelector("dialog");
-const tabs = ["Village", "Works", "Watch", "Campaign", "Journeys"];
+const tabs = ["Village", "Structures", "Army", "Battle", "Journeys"];
 let conflict = false;
 let locked = false,
   s = load(),
   tab = 0,
   batch = 1,
   fight = null,
-  scene = "",
   clock = Date.now(),
   audio;
 const esc = (x) =>
@@ -32,7 +31,7 @@ const cost = (c) =>
   keys(c)
     .map(
       (k) =>
-        `<span class="${s.stock[k] < c[k] ? "low" : ""}" title="${k}" aria-label="${c[k]} ${k}">${icon(k)}${fmt(c[k])}</span>`,
+        `<span class="${s.stock[k] < c[k] ? "low" : ""}" title="${k}" aria-label="${c[k]} ${k}">${icon(k)}${fmt(c[k])} ${k}</span>`,
     )
     .join("") +
   "</div>";
@@ -52,7 +51,7 @@ function roster(watch) {
     )
     .join("");
   let html = head(
-    watch ? "The watch" : "Workers",
+    watch ? "Army" : "Workers",
     '<div class="controls">' + bulk + "</div>",
   );
   for (let [k, [name, , desc, req, p]] of Object.entries(jobs)) {
@@ -165,7 +164,7 @@ function journeys() {
   let html = "",
     e = relief[s.aid.length];
   if (e && s.stage >= 4 + 5 * s.aid.length && !s.built.church)
-    html += "<p>Build the parish church in Works to organize relief.</p>";
+    html += "<p>Build the parish church in Structures to organize relief.</p>";
   if (e && s.stage >= 4 + 5 * s.aid.length && s.built.church) {
     html += head(e[0]) + "<p>" + e[1] + "</p>";
     for (let i of [0, 1]) {
@@ -339,16 +338,100 @@ function campaign() {
     btn("withdraw", "Withdraw", false, "outline")
   );
 }
+// Follow missing production and construction prerequisites before suggesting a fight.
 function objective() {
-  if (fight) return fight.done || "Read their formation and give an order.";
-  if (s.stage === 25) return "The valley is safe.";
-  if (s.stage >= 3 && !s.built.church)
-    return "Build the parish church in Works.";
-  if (!s.crew.peasant && !s.stage) return "Hire a peasant to earn gold.";
-  if (!power(s)) return "Train a page in the Watch.";
-  return (
-    gate(s) || "Face " + foes[s.stage][0] + " · " + (s.stage + 1) + " / 25"
-  );
+  const c = s.crew,
+    b = s.built;
+  function purchase(label, where, cost) {
+    for (const [k, n] of Object.entries(cost)) {
+      if (s.stock[k] >= n) continue;
+      if (k === "shards")
+        return [
+          4,
+          s.journey
+            ? "Wait for your journey to finish."
+            : "Send a guard to search the glade for shards.",
+        ];
+      const producer = {
+        iron: "miner",
+        silver: "miner",
+        steel: "smith",
+        pages: "scribe",
+      }[k];
+      if (producer && !c[producer]) return recruit(producer);
+      return [
+        where,
+        (producer ? "Wait for " : "Gather ") +
+          Math.ceil(n - s.stock[k]) +
+          " more " +
+          k +
+          " to " +
+          label +
+          ".",
+      ];
+    }
+    return [where, label[0].toUpperCase() + label.slice(1) + "."];
+  }
+  function construct(k) {
+    const [name, cost, , , req] = works[k];
+    if (req && !b[req]) return construct(req);
+    return purchase("build " + name, 1, cost);
+  }
+  function recruit(k) {
+    const [name, , , req, power] = jobs[k];
+    if (req && !b[req]) return construct(req);
+    return purchase(
+      (power ? "train" : "hire") + " a " + name.toLowerCase(),
+      power ? 2 : 0,
+      price(s, k, batch),
+    );
+  }
+  if (s.stage === 25)
+    return [3, "The valley is safe. Choose a legacy reward or play again."];
+  if (fight)
+    return [
+      3,
+      fight.done
+        ? fight.done +
+          " · " +
+          (fight.done === "Victory"
+            ? "Continue to the next encounter."
+            : "Regroup and train more guards.")
+        : "Choose an order to counter the enemy.",
+    ];
+  if (!s.stage && !c.peasant) return recruit("peasant");
+  if (!power(s))
+    return s.journey
+      ? [4, "Your guard is away. Wait for their return."]
+      : recruit("page");
+  if (s.stage >= 4 + s.aid.length * 5) {
+    if (!b.church) return construct("church");
+    return [4, "Choose how to help at the parish in Journeys."];
+  }
+  if (s.stage >= 15 && s.stage <= 18 && !b["plate" + (s.stage - 15)])
+    return construct("plate" + (s.stage - 15));
+  if (s.stage === 14 || s.stage === 24) {
+    for (const k of s.stage === 14
+      ? ["master"]
+      : ["knight", "captain", "master"]) {
+      if (!c[k]) return recruit(k);
+      if (!available(s, k))
+        return [4, "Wait for your " + jobs[k][0].toLowerCase() + " to return."];
+    }
+  }
+  const target = Math.ceil(health(s) / (s.stage === 21 ? 12 : 18.45));
+  if (power(s) < target) {
+    if (!b.yard) return construct("yard");
+    return [
+      2,
+      "Train guards until you have " +
+        target +
+        " strength for " +
+        foes[s.stage][0] +
+        ".",
+    ];
+  }
+  return [3, "Face " + foes[s.stage][0] + " in Battle."];
 }
 // Patch only changed text and attributes during ticks, preserving keyboard focus.
 function sync(node, next) {
@@ -394,35 +477,16 @@ function render() {
   document.body.className = ["night", "quiet", "large"]
     .filter((k) => s[k])
     .join(" ");
-  const key = [
-    s.stage,
-    s.night,
-    tab === 3 && !fight?.done && s.stage < 25,
-    s.built.yard,
-    s.built.inn,
-    s.built.abbey,
-  ].join();
-  if (scene !== key) {
-    paint($("land"), s, tab === 3 && !fight?.done && s.stage < 25);
-    scene = key;
-  }
+  $("theme").textContent = s.night ? "Light mode" : "Dark mode";
   $("name").textContent = s.name;
   $("chapter").textContent =
-    (s.hard ? "Hard · " : "") + chapters[Math.min(4, Math.floor(s.stage / 5))];
-  $("goal").textContent = objective();
-  const to = fight
-    ? 3
-    : !s.crew.peasant && !s.stage
-      ? 0
-      : !power(s)
-        ? 2
-        : gate(s).includes("Works")
-          ? 1
-          : gate(s).includes("Journeys")
-            ? 4
-            : gate(s).includes("Bring")
-              ? 2
-              : 3;
+    (s.hard ? "Hard · " : "") +
+    chapters[Math.min(4, Math.floor(s.stage / 5))] +
+    " · " +
+    s.stage +
+    "/25 cleared";
+  const [to, instruction] = objective();
+  $("goal").textContent = instruction;
   $("next").dataset.do = "tab:" + to;
   $("next").textContent = tabs[to] + " →";
   $("next").hidden = tab === to;
@@ -468,7 +532,8 @@ function render() {
   $("dispatch").textContent = s.journey
     ? "Journey · " + s.journey.left + "s"
     : "";
-  $("news").textContent = s.log[0] || "The watch gathers at the church bell.";
+  $("news").textContent =
+    s.log[0] || "Click gold, wood or grain to gather more.";
   document
     .querySelectorAll("nav button")
     .forEach((b, i) => b.setAttribute("aria-current", String(tab === i)));
@@ -490,7 +555,7 @@ function settings() {
       esc(s.name) +
       '"></label>' +
       Object.entries({
-        night: "Night palette",
+        night: "Dark mode",
         quiet: "Reduce motion",
         large: "Larger type",
         sound: "Sound effects",
@@ -549,14 +614,12 @@ function journal() {
 function guide() {
   openPaper(
     "Field guide",
-    "<p>In this fictional valley, a Christian community keeps watch as the Black Regent closes the roads. The church shelters anyone who reaches its doors.</p><h3>Begin</h3><p>Tap gold, wood or grain in Stores to gather. Hire workers for steady income. Train a page, then face the boar. Build the barracks to recruit squires.</p><h3>Defend</h3><p>You have ten orders. Read the enemy’s move and counter it for extra damage. Two counters ready a reserve charge that beats any formation. Save it for the second of the twin enemies. A failed defense may retire one guard from a group. Withdraw to train more.</p><h3>Serve</h3><p>Check Journeys before every fifth battle. Search the glade for shards to restore maps and survey plates. A mounted guard needs one grain each second.</p><p>Starting with the grove, raids can scatter a supply convoy. Shield it or spend a reserve to keep the extra goods. Your main objective is always the safety of the valley.</p><p>These stories are fiction. Scripture references invite reflection. Prayer and faith are never currencies.</p><small>Keys 1–5 switch sections. Escape closes this window.</small>",
+    "<p>In this fictional valley, a Christian community keeps watch as the Black Regent closes the roads. The church shelters anyone who reaches its doors.</p><h3>Begin</h3><p>Tap gold, wood or grain in the resource bar to gather. Hire workers for steady income. Train a page, then face the boar. Build the barracks to recruit squires.</p><h3>Defend</h3><p>You have ten orders. Read the enemy’s move and counter it for extra damage. Two counters ready a reserve charge that beats any formation. Save it for the second of the twin enemies. A failed defense may retire one guard from a group. Withdraw to train more.</p><h3>Serve</h3><p>Check Journeys before every fifth battle. Search the glade for shards to restore maps and survey plates. A mounted guard needs one grain each second.</p><p>Starting with the grove, raids can scatter a supply convoy. Shield it or spend a reserve to keep the extra goods. Your main objective is always the safety of the valley.</p><p>These stories are fiction. Scripture references invite reflection. Prayer and faith are never currencies.</p><small>Keys 1–5 switch sections. Escape closes this window.</small>",
   );
 }
 function change(i) {
   tab = i;
-  $("view").classList.remove("change");
-  void $("view").offsetWidth;
-  $("view").classList.add("change");
+  batch = 1;
 }
 function sound() {
   if (!s.sound || !window.AudioContext) return;
@@ -586,6 +649,9 @@ function reset(next) {
 function act(a, k) {
   const n = Number(k);
   switch (a) {
+    case "theme":
+      s.night = !s.night;
+      break;
     case "tab":
       change(n);
       break;

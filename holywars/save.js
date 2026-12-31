@@ -150,6 +150,8 @@ function load() {
         ),
       );
     } catch {}
+    // Switch pre-classic local saves once. Subsequent choices persist, including light.
+    if (!JSON.parse(raw).classicTheme) s.night = true;
     if (dt > 0) advance(s, dt);
     if (dt > 59)
       note(s, "While away · " + Math.floor(dt / 60) + " min of work.");
@@ -169,7 +171,10 @@ function save(s) {
         localStorage.setItem(slot + ".backup", prev);
       } catch {}
     }
-    localStorage.setItem(slot, JSON.stringify({ ...s, saved: Date.now() }));
+    localStorage.setItem(
+      slot,
+      JSON.stringify({ ...s, classicTheme: true, saved: Date.now() }),
+    );
   } catch {
     locked = true;
   }
