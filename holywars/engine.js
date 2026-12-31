@@ -1,8 +1,39 @@
 const cap = 1e12;
 const keys = Object.keys;
+function counters() {
+  const blank = (list) => Object.fromEntries(list.map((k) => [k, 0]));
+  return {
+    received: blank(goods),
+    manual: blank(goods),
+    spent: blank(goods),
+    hired: blank(keys(jobs)),
+    joined: blank(keys(jobs)),
+    retired: blank(keys(jobs)),
+    events: blank([
+      "clicks",
+      "orders",
+      "counters",
+      "convoys",
+      "withdrawals",
+      "trades",
+      "quests",
+      "relief",
+      "builds",
+      "seconds",
+      "gathers",
+      "victories",
+      "losses",
+    ]),
+  };
+}
 function fresh() {
   return {
     version: 2,
+    record: counters(),
+    previous: counters(),
+    millLevel: 0,
+    prefs: { showAll: false, exact: false, hideGather: false, hints: true },
+    partial: false,
     name: "Alderwick",
     stock: Object.fromEntries(goods.map((k) => [k, 0])),
     crew: Object.fromEntries(keys(jobs).map((k) => [k, 0])),
@@ -38,8 +69,12 @@ function note(s, line) {
   s.log.length = Math.min(16, s.log.length);
 }
 function grant(s, items, times = 1) {
-  for (let [k, n] of Object.entries(items))
-    s.stock[k] = Math.min(cap, s.stock[k] + n * times);
+  for (let [k, n] of Object.entries(items)) {
+    const before = s.stock[k];
+    s.stock[k] = Math.max(0, Math.min(cap, before + n * times));
+    const delta = s.stock[k] - before;
+    s.record[delta < 0 ? "spent" : "received"][k] += Math.abs(delta);
+  }
 }
 function can(s, cost) {
   return keys(cost).every((k) => s.stock[k] >= cost[k]);
@@ -67,6 +102,7 @@ function hire(s, k, n = 1) {
   )
     return false;
   s.crew[k] += n;
+  s.record.hired[k] += n;
   return true;
 }
 function build(s, k) {
@@ -80,17 +116,32 @@ function build(s, k) {
   )
     return false;
   s.built[k] = true;
+  s.record.events.builds++;
   note(s, w[0] + " completed.");
   return true;
 }
 function clickValue(s) {
-  return (2 + Math.floor(s.stage / 3)) * (s.built.saw ? 2 : 1);
+  return (
+    (2 + Math.floor(s.stage / 3)) *
+    (s.built.saw ? 2 : 1) *
+    2 ** ["handles", "carts", "teams"].filter((k) => s.built[k]).length
+  );
 }
 function gather(s, k) {
   if (goods.slice(0, 3).includes(k)) {
     s.gathers++;
+    const before = s.stock[k];
     grant(s, { [k]: clickValue(s) });
+    s.record.manual[k] += s.stock[k] - before;
+    s.record.events.gathers++;
   }
+}
+function reliefCost(s, i) {
+  const cost = relief[s.aid.length][3 + i * 2];
+  const factor = s.built.bishop ? 0.75 : s.built.priests ? 0.9 : 1;
+  return Object.fromEntries(
+    Object.entries(cost).map(([k, n]) => [k, Math.ceil(n * factor)]),
+  );
 }
 function aid(s, i) {
   const event = relief[s.aid.length];
@@ -99,10 +150,11 @@ function aid(s, i) {
     !event ||
     ![0, 1].includes(i) ||
     s.stage < 4 + 5 * s.aid.length ||
-    !pay(s, event[3 + i * 2])
+    !pay(s, reliefCost(s, i))
   )
     return false;
   s.aid.push(i);
+  s.record.events.relief++;
   note(s, event[7]);
   return true;
 }
@@ -130,6 +182,7 @@ function trade(s, k) {
     !pay(s, { gold: 100 })
   )
     return false;
+  s.record.events.trades++;
   grant(s, { [k]: k === "silver" ? 10 : k === "steel" ? 20 : 60 });
   return true;
 }
@@ -144,9 +197,40 @@ function rates(s) {
     iron: c.miner * t,
     steel: c.smith * t,
     silver: (c.miner * t) / 5,
-    pages: c.scribe * t,
+    pages: c.scribe * t * (s.built.press ? 2 : 1),
+    coal: c.collier * t,
+    paper: 0,
+    tomes: 0,
     shards: 0,
   };
+}
+const crafts = {
+  smelt: ["Smelt steel", "forge", { coal: 10, iron: 15 }, { steel: 10 }],
+  bind: ["Bind a tome", "church", { paper: 5, pages: 5 }, { tomes: 1 }],
+  sell: ["Sell a tome", "market", { tomes: 1 }, { gold: 125 }],
+  study: [
+    "Research a survey plate",
+    "church",
+    { tomes: 3, silver: 15 },
+    { shards: 1 },
+  ],
+};
+function craft(s, k) {
+  if (!Object.hasOwn(crafts, k)) return false;
+  const [title, req, cost, reward] = crafts[k];
+  if (!s.built[req] || !pay(s, cost)) return false;
+  grant(s, reward);
+  note(s, title + " completed.");
+  return true;
+}
+function pulp(s) {
+  return s.built.acolytes ? 4 : 5;
+}
+function welcome(s, k) {
+  if (s.crew[k] < 100) {
+    s.crew[k]++;
+    s.record.joined[k]++;
+  }
 }
 function available(s, k) {
   return s.crew[k] - (s.journey?.unit === k ? 1 : 0);
@@ -181,22 +265,36 @@ function advance(s, seconds) {
     const dt = Math.min(
       remaining,
       15 - (s.seconds % 15),
+      s.millLevel ? 10 - (s.seconds % 10) : Infinity,
       j ? j.left : Infinity,
     );
     grant(s, rates(s), dt);
-    s.stock.grain = Math.max(0, s.stock.grain - riders(s) * dt);
+    if (riders(s)) grant(s, { grain: riders(s) }, -dt);
     s.seconds += dt;
     remaining -= dt;
+    s.record.events.seconds += dt;
+    if (b.mill && s.millLevel && s.seconds % 10 === 0) {
+      const sheets = Math.min(
+        s.millLevel,
+        Math.floor(s.stock.wood / pulp(s)),
+        cap - s.stock.paper,
+      );
+      if (sheets) {
+        pay(s, { wood: pulp(s) * sheets });
+        grant(s, { paper: sheets });
+      }
+    }
     if (b.inn && s.seconds % 30 === 0) {
       const k = ["peasant", "logger", "farmer"][(s.seconds / 30 - 1) % 3];
-      c[k] = Math.min(100, c[k] + 1);
+      welcome(s, k);
     }
-    if (b.yard && s.seconds % 45 === 0) c.page = Math.min(100, c.page + 1);
-    if (b.abbey && s.seconds % 60 === 0) c.scribe = Math.min(100, c.scribe + 1);
+    if (b.yard && s.seconds % 45 === 0) welcome(s, "page");
+    if (b.abbey && s.seconds % 60 === 0) welcome(s, "scribe");
     if (j && (j.left -= dt) <= 0) {
       const [name, , reward] = missions[j.i];
       grant(s, reward);
       s.trips++;
+      s.record.events.quests++;
       s.journey = null;
       if (j.i >= 3 && !b.glade) {
         b.glade = true;
@@ -217,10 +315,10 @@ function gate(s) {
   if (s.stage === 25) return "The valley is safe.";
   if (s.stage >= 4 + s.aid.length * 5 && s.aid.length < 5)
     return s.built.church
-      ? "Help at the parish in Journeys."
+      ? "Help at the parish in Quests."
       : "Build the parish church in Structures.";
   if (s.stage === 14 && !available(s, "master"))
-    return "Bring a master paladin from Army.";
+    return "Bring a master paladin from Barracks.";
   if (s.stage >= 15 && s.stage <= 18 && !s.built["plate" + (s.stage - 15)])
     return "Build the " + plates[s.stage - 15] + " plate in Structures.";
   if (
@@ -230,7 +328,7 @@ function gate(s) {
       !available(s, "knight"))
   )
     return "Bring a knight, a captain and a master paladin.";
-  return power(s) ? "" : "Train a page in Army.";
+  return power(s) ? "" : "Train a page in Barracks.";
 }
 function health(s) {
   return Math.ceil((foes[s.stage]?.[2] || 0) * (s.hard ? 1.55 : 1));
@@ -270,6 +368,8 @@ function order(s, f, i) {
   f.covered = false;
   f.reserve = rally ? 0 : Math.min(2, f.reserve + (right ? 1 : 0));
   f.round++;
+  s.record.events.orders++;
+  if (right) s.record.events.counters++;
   if (right) f.correct++;
   let hit = Math.ceil(power(s) * (rally ? 2.65 : right ? 1.5 : 0.5));
   if (!right && [1, 5, 9, 20].includes(s.stage))
@@ -288,6 +388,8 @@ function order(s, f, i) {
   if (f.hp === 0) {
     if (f.cart) grant(s, { shards: 1, wood: 20 * (s.stage + 1) });
     f.done = "Victory";
+    s.record.events.victories++;
+    if (f.cart) s.record.events.convoys++;
     const prize = 20 * (s.stage + 1);
     grant(s, {
       gold: prize,
@@ -313,10 +415,14 @@ function order(s, f, i) {
   } else if (f.round >= 10) {
     f.done = "Retreat";
     s.losses++;
+    s.record.events.losses++;
     const k = ["page", "squire", "knight", "captain"].find(
       (k) => available(s, k) > 1,
     );
-    if (k) s.crew[k]--;
+    if (k) {
+      s.crew[k]--;
+      s.record.retired[k]++;
+    }
     note(
       s,
       "The watch withdrew. " +
@@ -375,6 +481,11 @@ function replay(s, hard) {
     "legacy",
   ])
     next[k] = s[k];
+  for (const group of keys(next.previous))
+    for (const k of keys(next.previous[group]))
+      next.previous[group][k] = s.record[group][k] + s.previous[group][k];
+  next.prefs = { ...s.prefs };
+  next.partial = s.partial;
   next.hard = hard;
   return start(next);
 }

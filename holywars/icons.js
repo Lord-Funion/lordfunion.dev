@@ -1,5 +1,10 @@
 // Small inventory illustrations use the same outlines as the valley.
 const drawings = {
+  coal: '<path fill="#48505b" d="M2 15l5-9 8-3 7 11-5 7H6Z"/><path fill="#8996a2" d="m7 6 8-3-3 9-10 3z"/><path stroke="#bfcbd6" d="m7 7 5 5 7-2"/>',
+  paper:
+    '<path fill="#c2cdda" d="M3 5h16v16H3z"/><path fill="#fff6dd" d="M6 2h15v16H6z"/>',
+  tomes:
+    '<path fill="#b96444" d="M4 3h16v18H4z"/><path fill="#ffda87" d="M7 3v18h2V3zM11 7h7v3h-7z"/><path stroke="#ffe9bb" d="M10 17h9"/>',
   gold: '<ellipse cx="12" cy="15" rx="9" ry="5" fill="#d59336"/><path d="M3 10v5q9 7 18 0v-5" fill="#dc9331"/><ellipse cx="12" cy="10" rx="9" ry="5" fill="#ffce59"/><path d="M8 10l4-2 4 2-4 2z" fill="#efad30"/>',
   wood: '<path fill="#a76b3b" d="M2 14l11-10q8-3 9 6L11 21z"/><path d="M7 16L19 6M10 18l10-9"/><ellipse cx="7" cy="17" rx="5" ry="4" fill="#f3c082"/><path d="M6 17l2 1"/>',
   grain:

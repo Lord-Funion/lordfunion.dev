@@ -8,19 +8,25 @@ function legacy(d) {
   for (let k of goods) s.stock[k] = num(k);
   s.night = d.DayNight === "night";
   s.stock.shards = num("relicFragment");
-  s.stock.pages = Math.min(cap, num("paper") + num("tomes"));
+  s.partial = true;
+  s.record.events.clicks = num("timesClicked");
+  if (num("papermills")) s.built.mill = true;
+  if (flag("commandPostOpened")) s.built.command = true;
+  if (num("acolytes")) s.built.acolytes = true;
+  if (num("priests")) s.built.priests = true;
+  if (num("bishops")) s.built.bishop = true;
   if (typeof d.KingdomName === "string")
     s.name = d.KingdomName.slice(0, 24) || s.name;
   const map = {
     peasant: ["peasants", "tavernpeasants"],
     logger: ["lumberjacks", "tavernlumberjacks"],
     miner: ["miners", "tavernminers"],
-    smith: ["coalminers"],
+    collier: ["coalminers"],
     page: ["personPage"],
     squire: ["squires"],
     knight: ["knights"],
     paladin: ["paladins"],
-    scribe: ["scribes", "acolytes", "priests", "bishops"],
+    scribe: ["scribes"],
   };
   for (let [k, names] of Object.entries(map))
     s.crew[k] = Math.min(
@@ -42,10 +48,10 @@ function legacy(d) {
     if (flag("bought" + p + "Pendant")) s.built["plate" + i] = true;
   });
   s.stage =
-    "Boar Goblins Bandits Hermit Ogre Hellhounds Pixie Armor Ooze Dwarf Archmage Succubus UArmy Necromancer EarthElemental FireElemental WindElemental WaterElemental Thaumaturge Cerberus Ouro Boros"
+    "Boar Goblins Bandits Hermit Ogre Hellhounds Pixie Armor Ooze Dwarf Archmage Succubus UBarracks Necromancer EarthElemental FireElemental WindElemental WaterElemental Thaumaturge Cerberus Ouro Boros"
       .split(" ")
       .filter((k) => flag("defeated" + k)).length;
-  note(s, "Original kingdom restored. Visit Journeys to help the parishes.");
+  note(s, "Original kingdom restored. Visit Quests to help the parishes.");
   return s;
 }
 function readSave(raw) {
@@ -76,13 +82,19 @@ function readSave(raw) {
   s.name = d.name;
   for (let k of goods) {
     let n = d.stock[k];
+    if (n === undefined && ["paper", "tomes", "coal"].includes(k)) n = 0;
     check(Number.isFinite(n) && n >= 0 && n <= cap);
     s.stock[k] = n;
   }
-  for (let k of keys(jobs)) s.crew[k] = count(d.crew[k], 100);
+  for (let k of keys(jobs))
+    s.crew[k] = count(
+      k === "collier" && d.crew[k] === undefined ? 0 : d.crew[k],
+      100,
+    );
   for (let k of [...keys(works), "glade"])
     if (d.built[k] === true) s.built[k] = true;
   for (let k of keys(s)) {
+    if (k === "millLevel" || k === "partial") continue;
     if (typeof s[k] === "boolean") {
       check(typeof d[k] === "boolean");
       s[k] = d[k];
@@ -118,6 +130,31 @@ function readSave(raw) {
     );
     s.journey = { i, left, unit };
   }
+  s.millLevel = s.built.mill
+    ? count(d.millLevel === undefined ? 0 : d.millLevel, 5)
+    : 0;
+  for (const k of keys(s.prefs))
+    if (typeof d.prefs?.[k] === "boolean") s.prefs[k] = d.prefs[k];
+  s.partial = !d.record || d.partial === true;
+  for (const source of ["record", "previous"]) {
+    for (const group of keys(s[source]))
+      for (const k of keys(s[source][group])) {
+        const n = d[source]?.[group]?.[k];
+        if (n === undefined) continue;
+        check(Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER);
+        s[source][group][k] = n;
+      }
+  }
+  if (!d.record)
+    Object.assign(s.record.events, {
+      seconds: s.seconds,
+      gathers: s.gathers,
+      quests: s.trips,
+      losses: s.losses,
+      victories: s.stage,
+      relief: s.aid.length,
+      builds: keys(works).filter((k) => s.built[k]).length,
+    });
   return s;
 }
 function load() {

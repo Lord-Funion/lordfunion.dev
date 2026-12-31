@@ -497,3 +497,140 @@ input[type="checkbox"] {
     font-size: 0.82em;
   }
 }
+[hidden] {
+  display: none !important;
+}
+#extra {
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+  border-top: 1px solid var(--rule);
+}
+#more,
+#primary [data-do="tab:5"] {
+  font-weight: 600;
+  color: var(--link);
+}
+.bar button {
+  padding-inline: 10px;
+}
+.scroll-table {
+  overflow: auto;
+  margin: 14px 0 8px;
+}
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.94em;
+  text-align: right;
+  white-space: nowrap;
+}
+caption {
+  font-size: 1.13em;
+  text-align: left;
+  font-weight: 600;
+  padding: 12px 0;
+}
+td,
+th {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--rule);
+}
+thead th {
+  background: var(--surface);
+  color: var(--muted);
+}
+tbody th {
+  background: var(--bg);
+  font-weight: 500;
+}
+th:first-child {
+  text-align: left;
+  position: sticky;
+  left: 0;
+}
+tbody tr:hover > * {
+  background: var(--hover);
+}
+th .icon {
+  width: 20px;
+  height: 20px;
+  margin-right: 7px;
+}
+.row progress {
+  width: min(28vw, 180px);
+}
+#view .scroll-table + .line {
+  margin-top: 22px;
+}
+#stores.no-gather .good {
+  background: transparent;
+}
+@media (max-width: 1160px) {
+  .bar {
+    flex-wrap: wrap;
+  }
+  #primary {
+    width: 100%;
+    order: 4;
+    border-top: 1px solid var(--rule);
+  }
+  .bar button {
+    min-height: 42px;
+  }
+  #more {
+    order: 2;
+  }
+}
+@media (max-width: 740px) {
+  #primary {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  #more {
+    order: 5;
+    width: 100%;
+    min-height: 34px;
+    border-top: 1px solid var(--rule);
+  }
+  #extra {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0;
+  }
+  #extra button,
+  .bar button {
+    padding: 5px 2px;
+    font-size: 0.9em;
+  }
+  #name {
+    order: 3;
+    width: 100%;
+  }
+  #view .row > .mill {
+    grid-column: 1/-1;
+  }
+  td,
+  th {
+    padding: 7px;
+  }
+  th .icon {
+    display: none;
+  }
+  .scroll-table {
+    border-right: 1px solid var(--rule);
+  }
+  .scroll-table:after {
+    content: "Scroll across for all columns";
+    position: sticky;
+    left: 0;
+    display: block;
+    color: var(--muted);
+    font-size: 0.85em;
+    padding-top: 5px;
+  }
+  .row progress {
+    width: 80px;
+  }
+}

@@ -7,18 +7,27 @@
     <meta name="description" content="Play HolyWars · The Last Watch, a Christian incremental strategy game. Build a village, shelter refugees and defend the valley across 25 encounters." />
     <title>HolyWars · The Last Watch</title>
     <link rel="icon" href="crest.svg" />
-    <link rel="stylesheet" href="game.css?v=classic1" />
+    <link rel="stylesheet" href="game.css?v=records2" />
   </head>
   <body class="night">
     <header>
       <div class="wrap bar">
         <h1>Holy Wars</h1>
-        <nav aria-label="Kingdom"></nav>
+        <nav aria-label="Kingdom" id="primary"></nav>
+        <button
+          id="more"
+          aria-expanded="false"
+          aria-controls="extra"
+          data-do="more"
+        >
+          More ▾
+        </button>
         <strong id="name"></strong>
         <button data-do="theme" id="theme">Light mode</button>
         <button data-do="guide">Guide</button>
-        <button data-do="settings">Settings</button>
+        <button data-do="settings">Options</button>
       </div>
+      <nav class="wrap" id="extra" aria-label="More menus" hidden></nav>
     </header>
     <main class="wrap">
       <div id="warning" role="alert"></div>
@@ -43,10 +52,11 @@
       <form method="dialog"><button aria-label="Close">×</button></form>
       <div id="paper"></div>
     </dialog>
-    <script src="world.js"></script>
-    <script src="engine.js?v=classic1"></script>
-    <script src="save.js?v=classic1"></script>
-    <script src="icons.js"></script>
-    <script src="ui.js?v=classic1"></script>
+    <script src="world.js?v=records2"></script>
+    <script src="engine.js?v=records2"></script>
+    <script src="save.js?v=records2"></script>
+    <script src="icons.js?v=records2"></script>
+    <script src="records.js?v=records2"></script>
+    <script src="ui.js?v=records2"></script>
   </body>
 </html>

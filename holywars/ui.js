@@ -1,7 +1,21 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const modal = document.querySelector("dialog");
-const tabs = ["Village", "Structures", "Army", "Battle", "Journeys"];
+const tabs = [
+  "Village",
+  "Structures",
+  "Barracks",
+  "Battle",
+  "Quests",
+  "Stats",
+  "Church",
+  "Tower",
+  "Relics",
+  "Command",
+  "Service",
+  "Achievements",
+  "About",
+];
 let conflict = false;
 let locked = false,
   s = load(),
@@ -51,7 +65,7 @@ function roster(watch) {
     )
     .join("");
   let html = head(
-    watch ? "Army" : "Workers",
+    watch ? "Barracks" : "Workers",
     '<div class="controls">' + bulk + "</div>",
   );
   for (let [k, [name, , desc, req, p]] of Object.entries(jobs)) {
@@ -66,6 +80,7 @@ function roster(watch) {
             logger: "wood",
             farmer: "grain",
             miner: "iron",
+            collier: "coal",
             smith: "steel",
             merchant: "silver",
             scribe: "pages",
@@ -130,7 +145,7 @@ function construction() {
           s.stage < stage
             ? "After encounter " + stage
             : req === "glade"
-              ? "Search the glade in Journeys"
+              ? "Search the glade in Quests"
               : "Needs " + works[req][0],
         ),
       );
@@ -144,6 +159,8 @@ function construction() {
       );
   }
   if (!html.includes("data-do")) html += "<p>All available works complete.</p>";
+  html += millPanel();
+  if (s.built.forge) html += recipe("smelt");
   if (later.length)
     html +=
       "<details><summary>Upcoming works · " +
@@ -168,7 +185,7 @@ function journeys() {
   if (e && s.stage >= 4 + 5 * s.aid.length && s.built.church) {
     html += head(e[0]) + "<p>" + e[1] + "</p>";
     for (let i of [0, 1]) {
-      const c = e[3 + 2 * i];
+      const c = reliefCost(s, i);
       html += row(
         "home",
         e[2 + 2 * i],
@@ -406,7 +423,7 @@ function objective() {
       : recruit("page");
   if (s.stage >= 4 + s.aid.length * 5) {
     if (!b.church) return construct("church");
-    return [4, "Choose how to help at the parish in Journeys."];
+    return [4, "Choose how to help at the parish in Quests."];
   }
   if (s.stage >= 15 && s.stage <= 18 && !b["plate" + (s.stage - 15)])
     return construct("plate" + (s.stage - 15));
@@ -462,6 +479,7 @@ function sync(node, next) {
 function display(id, html) {
   const node = $(id),
     target = node.cloneNode(false);
+  target.innerHTML = html;
   for (const button of target.querySelectorAll(".row button")) {
     const title = button.closest(".row").querySelector("h3");
     if (title)
@@ -470,7 +488,6 @@ function display(id, html) {
         button.textContent + " · " + title.textContent.trim(),
       );
   }
-  target.innerHTML = html;
   sync(node, target);
 }
 function render() {
@@ -493,31 +510,42 @@ function render() {
   $("warning").textContent = conflict
     ? "Another tab saved. Reload or export this copy first."
     : locked
-      ? "Autosave unavailable. Export your game in Settings."
+      ? "Autosave unavailable. Export your game in Options."
       : "";
+  $("more").textContent = tab >= 6 ? tabs[tab] + " ▾" : "More ▾";
+  $("stores").hidden = tab === 5;
+  document.querySelector(".banner").hidden = tab === 5;
+  $("stores").classList.toggle("no-gather", s.prefs.hideGather);
   const r = rates(s);
   display(
     "stores",
     goods
       .map((k, i) => {
-        let rate = r[k] - (k === "grain" ? riders(s) : 0);
-        if (i >= 3 && !s.stock[k] && !rate && !(k === "shards" && s.stage >= 2))
+        let rate = netRate(k, r);
+        if (
+          !s.prefs.showAll &&
+          i >= 3 &&
+          !s.stock[k] &&
+          !rate &&
+          !(k === "shards" && s.stage >= 2)
+        )
           return "";
-        let tag = i < 3 ? "button" : "div";
+        const clickable = i < 3 && !s.prefs.hideGather;
+        let tag = clickable ? "button" : "div";
         return (
           "<" +
           tag +
           ' class="good" ' +
-          (i < 3
+          (clickable
             ? 'data-do="gather:' + k + '" aria-label="Gather ' + k + '"'
             : "") +
           ">" +
           icon(k) +
           k[0].toUpperCase() +
           k.slice(1) +
-          (i < 3 ? "<em>+" + clickValue(s) + "</em>" : "") +
+          (clickable ? "<em>+" + clickValue(s) + "</em>" : "") +
           "<strong>" +
-          compact(s.stock[k]) +
+          (s.prefs.exact ? exact(s.stock[k]) : compact(s.stock[k])) +
           "<small>" +
           (rate > 0 ? "+" : "") +
           Number(rate.toFixed(1)) +
@@ -532,16 +560,32 @@ function render() {
   $("dispatch").textContent = s.journey
     ? "Journey · " + s.journey.left + "s"
     : "";
+  $("news").hidden = dismissed === (s.log[0] || "");
   $("news").textContent =
-    s.log[0] || "Click gold, wood or grain to gather more.";
+    s.log[0] ||
+    (tab !== 5 && s.prefs.hints && !s.prefs.hideGather
+      ? "Click gold, wood or grain to gather more."
+      : "");
   document
     .querySelectorAll("nav button")
     .forEach((b, i) => b.setAttribute("aria-current", String(tab === i)));
   display(
     "view",
-    [() => roster(false), construction, () => roster(true), campaign, journeys][
-      tab
-    ](),
+    [
+      () => roster(false),
+      construction,
+      () => roster(true),
+      campaign,
+      journeys,
+      stats,
+      church,
+      tower,
+      relics,
+      command,
+      service,
+      achievements,
+      about,
+    ][tab](),
   );
 }
 function openPaper(title, body) {
@@ -550,7 +594,7 @@ function openPaper(title, body) {
 }
 function settings() {
   openPaper(
-    "Settings",
+    "Options",
     '<label>Kingdom name<input type="text" id="realm" maxlength="24" value="' +
       esc(s.name) +
       '"></label>' +
@@ -571,7 +615,31 @@ function settings() {
             "</label>",
         )
         .join("") +
+      Object.entries({
+        showAll: "Show all materials in the top bar",
+        exact: "Show full resource numbers",
+        hideGather: "Hide gathering controls",
+        hints: "Show resource tips",
+      })
+        .map(
+          ([k, v]) =>
+            '<label><input type="checkbox" data-setting="' +
+            k +
+            '" ' +
+            (s.prefs[k] ? "checked" : "") +
+            ">" +
+            v +
+            "</label>",
+        )
+        .join("") +
+      '<div class="controls">' +
+      btn("tab:5", "Statistics", false, "outline") +
+      btn("tab:11", "Achievements", false, "outline") +
+      btn("tab:12", "About", false, "outline") +
+      btn("clear", "Dismiss notification", false, "outline") +
+      "</div>" +
       '<p class="sub">Autosaves locally · Up to four hours of work while away. Leaving a battle returns you to its start.</p><div class="controls">' +
+      btn("manualsave", "Save") +
       btn("export", "Export") +
       btn("import", "Import", false, "outline") +
       btn("reset", "Reset game", false, "outline") +
@@ -614,10 +682,13 @@ function journal() {
 function guide() {
   openPaper(
     "Field guide",
-    "<p>In this fictional valley, a Christian community keeps watch as the Black Regent closes the roads. The church shelters anyone who reaches its doors.</p><h3>Begin</h3><p>Tap gold, wood or grain in the resource bar to gather. Hire workers for steady income. Train a page, then face the boar. Build the barracks to recruit squires.</p><h3>Defend</h3><p>You have ten orders. Read the enemy’s move and counter it for extra damage. Two counters ready a reserve charge that beats any formation. Save it for the second of the twin enemies. A failed defense may retire one guard from a group. Withdraw to train more.</p><h3>Serve</h3><p>Check Journeys before every fifth battle. Search the glade for shards to restore maps and survey plates. A mounted guard needs one grain each second.</p><p>Starting with the grove, raids can scatter a supply convoy. Shield it or spend a reserve to keep the extra goods. Your main objective is always the safety of the valley.</p><p>These stories are fiction. Scripture references invite reflection. Prayer and faith are never currencies.</p><small>Keys 1–5 switch sections. Escape closes this window.</small>",
+    "<p>In this fictional valley, a Christian community keeps watch as the Black Regent closes the roads. The church shelters anyone who reaches its doors.</p><h3>Begin</h3><p>Tap gold, wood or grain in the resource bar to gather. Hire workers for steady income. Train a page, then face the boar. Build the barracks to recruit squires.</p><h3>Defend</h3><p>You have ten orders. Read the enemy’s move and counter it for extra damage. Two counters ready a reserve charge that beats any formation. Save it for the second of the twin enemies. A failed defense may retire one guard from a group. Withdraw to train more.</p><h3>Serve</h3><p>Check Quests before every fifth battle. Search the glade for shards to restore maps and survey plates. A mounted guard needs one grain each second.</p><p>Starting with the grove, raids can scatter a supply convoy. Shield it or spend a reserve to keep the extra goods. Your main objective is always the safety of the valley.</p><p>These stories are fiction. Scripture references invite reflection. Prayer and faith are never currencies.</p><small>Keys 1–6 switch sections. Stats shows every material. More opens Church, Tower, Relics, Command and Service. Use Structures to start the paper mill, then bind tomes in Church. Escape closes this window.</small>",
   );
 }
 function change(i) {
+  if (modal.open) modal.close();
+  $("extra").hidden = true;
+  $("more").setAttribute("aria-expanded", "false");
   tab = i;
   batch = 1;
 }
@@ -649,6 +720,30 @@ function reset(next) {
 function act(a, k) {
   const n = Number(k);
   switch (a) {
+    case "more":
+      $("extra").hidden = !$("extra").hidden;
+      $("more").setAttribute("aria-expanded", String(!$("extra").hidden));
+      break;
+    case "mill":
+      if (s.built.mill && Number.isInteger(n) && n >= 0 && n <= 5)
+        s.millLevel = n;
+      break;
+    case "craft":
+      craft(s, k);
+      break;
+    case "clear":
+      dismissed = s.log[0] || "";
+      modal.close();
+      break;
+    case "manualsave":
+      save(s);
+      openPaper(
+        "Save game",
+        locked
+          ? "Save unavailable. Export your progress."
+          : "Game saved on this device.",
+      );
+      break;
     case "theme":
       s.night = !s.night;
       break;
@@ -697,6 +792,7 @@ function act(a, k) {
       cover(fight);
       break;
     case "withdraw":
+      if (fight && !fight.done) s.record.events.withdrawals++;
     case "dismiss":
       fight = null;
       break;
@@ -759,14 +855,24 @@ function act(a, k) {
   save(s);
   sound();
 }
-document.querySelector("nav").innerHTML = tabs
-  .map((t, i) => btn("tab:" + i, t, false, ""))
-  .join("");
+let dismissed = null;
+tabs.forEach((name, i) =>
+  $(i < 6 ? "primary" : "extra").insertAdjacentHTML(
+    "beforeend",
+    btn("tab:" + i, name, false, ""),
+  ),
+);
+
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-do]");
-  if (b && !b.disabled) act(...b.dataset.do.split(":"));
+  if (b && !b.disabled) {
+    s.record.events.clicks++;
+    act(...b.dataset.do.split(":"));
+  }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.dataset.setting)
+    s.prefs[e.target.dataset.setting] = e.target.checked;
   const k = e.target.dataset.pref;
   if (k) s[k] = e.target.checked;
   if (e.target.id === "realm")
@@ -780,7 +886,7 @@ document.addEventListener("keydown", (e) => {
     !e.metaKey &&
     !e.ctrlKey &&
     !e.altKey &&
-    /^[1-5]$/.test(e.key)
+    /^[1-6]$/.test(e.key)
   )
     act("tab", String(e.key - 1));
 });
